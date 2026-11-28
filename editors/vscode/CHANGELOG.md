@@ -15,6 +15,13 @@ The extension's version is the version of the tiko-lsp server it includes.
 - **`hashvalue`, `enumname`, `enumcount` and `enumvalue`** complete, hover and have
   signature help as built-in procedures; a procedure of your own with one of those names
   still takes their place.
+- **`derive fields`**: `fields` is a fifth word for the `derive` line. It completes after
+  `derive` and colours as a keyword there, like the other four -- a field or variable
+  called `fields` stays a name -- and hovering the type names it. It adds no member, so
+  nothing new is offered after `p.`.
+- **`visitfields` and `visitvalue`** complete, hover and have signature help as built-in
+  procedures (`VisitFields(x, v)`, `VisitValue(name, e, v)`); a procedure of your own with
+  one of those names still takes their place.
 
 ## 0.1.8
 
