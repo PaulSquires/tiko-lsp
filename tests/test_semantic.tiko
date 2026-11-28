@@ -370,6 +370,24 @@ private sub TestDerive( )
     AssertTrue( TypeAt( 7, 7 ) <> SEMTYPE_KEYWORD, "nor its argument" )
 end sub
 
+private sub TestDeriveFields( )
+    TestGroup( "derive fields, RFC 0020's fifth word" )
+
+    Analyse( "dim as long fields = 1" & LF & _                 '' line 0
+             "type Settings" & LF & _                       '' line 1
+             "    derive fields" & LF & _                   '' line 2
+             "    derive equal, fields" & LF & _            '' line 3
+             "    as long fields" & LF & _                  '' line 4
+             "end type" & LF & _                            '' line 5
+             "print fields" & LF )                          '' line 6
+
+    AssertEqInt( TypeAt( 2, 4 ), SEMTYPE_KEYWORD, "derive before fields is a keyword" )
+    AssertEqInt( TypeAt( 2, 11 ), SEMTYPE_KEYWORD, "and so is fields, though the file has a variable called fields" )
+    AssertEqInt( TypeAt( 3, 18 ), SEMTYPE_KEYWORD, "after a comma too" )
+    AssertTrue( TypeAt( 4, 12 ) <> SEMTYPE_KEYWORD, "a field called fields is not" )
+    AssertTrue( TypeAt( 6, 6 ) <> SEMTYPE_KEYWORD, "nor the variable outside the type" )
+end sub
+
 '' ############################################################################
 ''  Main
 '' ############################################################################
@@ -385,5 +403,6 @@ TestBuiltinConstants( )
 TestPropertySections( )
 TestMatch( )
 TestDerive( )
+TestDeriveFields( )
 
 end TestSummary( "semantic tokens" )

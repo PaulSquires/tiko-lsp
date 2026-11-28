@@ -1649,8 +1649,8 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
             end if
         end if
 
-        '' `derive equal, order, hash, text`: a contextual body line of a TYPE or CLASS
-        '' (tiko-lang RFC 0019 R1), recognised only when an identifier follows -- `derive as
+        '' `derive equal, order, hash, text, fields`: a contextual body line of a TYPE or CLASS
+        '' (tiko-lang RFC 0019 R1; `fields` RFC 0020), recognised only when an identifier follows -- `derive as
         '' int32` is a field named derive, and goes to the field rule below. Its words are
         '' recorded on the type; the line declares nothing, so it makes no symbol.
         if( head.Kind = TK_IDENT andalso first_ + 1 < stmt.Count( ) andalso st.Symbols_ <> 0 ) then

@@ -696,6 +696,39 @@ scope
 end scope
 
 '' ----------------------------------------------------------------------------
+TestGroup( "derive fields (tiko-lang RFC 0020)" )
+
+scope
+    '' The fifth word: recorded on the type like the other four, alone or among them;
+    '' it declares nothing and writes no member. A field called fields is a field.
+    Analyse( "type Settings" & LF & _
+             "    derive fields" & LF & _
+             "    as double GoalHours = 16" & LF & _
+             "end type" & LF & _
+             "type Day" & LF & _
+             "    derive equal, text, fields" & LF & _
+             "    as long fields" & LF & _
+             "end type" )
+    dim as long s = Expect( "Settings", SYM_STRUCT, "a type that derives fields" )
+    AssertEqStr( S_(s).Derive_, "fields", "records the word" )
+    AssertTrue( DerivesWord( S_(s), "fields" ), "DerivesWord reads it" )
+    dim as long dy = Expect( "Day", SYM_STRUCT, "a type with five words' worth of line" )
+    AssertEqStr( S_(dy).Derive_, "equal text fields", "fields among the others, in order" )
+    Expect( "fields", SYM_FIELD, "`as long fields` is a field called fields" )
+    AssertEqInt( g_Syms.Count( ), 4, "and the lines declare nothing: Settings, GoalHours, Day, fields" )
+    AssertEqInt( g_Diags.Count( ), 0, "with no diagnostic" )
+
+    dim as SymbolInfo d
+    AssertFalse( DerivedMember( S_(s), s, "visitfields", d ), "derive fields gives no member" )
+    AssertFalse( DerivedMember( S_(s), s, "totext", d ), "nor a ToText without derive text" )
+    AssertTrue( instr( SymbolHoverMarkdown( S_(s) ), "`derive fields`: `visitfields( )`" ) > 0, _
+                "the type's hover names the line and what it is for" )
+    AssertTrue( instr( SymbolHoverMarkdown( S_(dy) ), _
+                       "`derive equal, text, fields`: `=` `<>`, `ToText( ) as ustring`, `visitfields( )`" ) > 0, _
+                "and beside the others" )
+end scope
+
+'' ----------------------------------------------------------------------------
 TestGroup( "half-typed code" )
 
 scope

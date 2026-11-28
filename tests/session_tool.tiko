@@ -1562,7 +1562,8 @@ private function CheckIncSession( byref path as string, byref wantSource as stri
             n += 1
         next
         AssertContains( labels, " equal ", "a space after derive offers its words" )
-        AssertEqInt( n, 4, "the four, and nothing an include declares" )
+        AssertContains( labels, " fields ", "RFC 0020's fields among them" )
+        AssertEqInt( n, 5, "the five, and nothing an include declares" )
     end scope
 
     return TestSummary( "toolchain-header session" )

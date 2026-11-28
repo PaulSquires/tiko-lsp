@@ -848,9 +848,9 @@ scope
     '' are not offered again, and nothing else is.
     Analyse( "type T" & LF & "    derive " & LF & "end type" )
     CompleteAfter( "derive " )
-    AssertTrue( Has( "equal" ) andalso Has( "order" ) andalso Has( "hash" ) andalso Has( "text" ), _
-                "after `derive `: the four words" )
-    AssertEqInt( g_Items.Count( ), 4, "and only them" )
+    AssertTrue( Has( "equal" ) andalso Has( "order" ) andalso Has( "hash" ) andalso Has( "text" ) andalso _
+                Has( "fields" ), "after `derive `: the five words (RFC 0020's fields too)" )
+    AssertEqInt( g_Items.Count( ), 5, "and only them" )
     Analyse( "type T" & LF & "    derive equal, " & LF & "end type" )
     CompleteAfter( "equal, " )
     AssertTrue( Has( "equal" ) = false andalso Has( "hash" ), "after a comma: the rest" )
@@ -877,6 +877,36 @@ scope
     CompleteAfter( "x = " )
     AssertEqInt( KindOf( "hashvalue" ), CMP_FUNCTION, "a file's own hashvalue keeps the slot" )
     AssertEqStr( DetailOf( "hashvalue" ), "(byval s as string) as long", "with its own signature" )
+end scope
+
+'' ----------------------------------------------------------------------------
+TestGroup( "derive fields (tiko-lang RFC 0020)" )
+
+scope
+    '' `fields`, the fifth word, is offered after a comma as the others are.
+    Analyse( "type T" & LF & "    derive equal, text, " & LF & "end type" )
+    CompleteAfter( "text, " )
+    AssertTrue( Has( "fields" ) andalso Has( "text" ) = false, "after `derive equal, text, `: fields" )
+    Analyse( "type T" & LF & "    derive hash, fi" & LF & "end type" )
+    CompleteAfter( "fi" )
+    AssertTrue( Has( "fields" ) andalso Has( "hash" ) = false, "a partial word: fi -> fields" )
+
+    '' `derive fields` writes no member: `s.` offers the fields and nothing made up.
+    Analyse( "type Settings" & LF & "    derive fields" & LF & "    as double GoalHours = 16" & LF & _
+             "end type" & LF & "dim s as Settings" & LF & "s." & LF )
+    CompleteAfter( "s." )
+    AssertTrue( Has( "GoalHours" ), "s. offers the field" )
+    AssertEqInt( g_Items.Count( ), 1, "and only the field: derive fields gives no member" )
+
+    '' Its two intrinsics are built-ins with codetips; a user symbol of the name wins.
+    Analyse( "dim x as long" & LF & "x = " & LF )
+    CompleteAfter( "x = " )
+    AssertEqStr( DetailOf( "visitfields" ), "VisitFields(x, v)", "visitfields is offered with its codetip" )
+    AssertEqStr( DetailOf( "visitvalue" ), "VisitValue(name, e, v)", "visitvalue" )
+    Analyse( "sub visitfields( byval n as long )" & LF & "end sub" & LF & "x = " & LF )
+    CompleteAfter( "x = " )
+    AssertEqInt( KindOf( "visitfields" ), CMP_FUNCTION, "a file's own visitfields keeps the slot" )
+    AssertEqStr( DetailOf( "visitfields" ), "(byval n as long)", "with its own signature" )
 end scope
 
 end TestSummary( "completion" )

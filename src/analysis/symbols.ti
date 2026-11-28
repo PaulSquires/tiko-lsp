@@ -89,10 +89,11 @@ type SymbolInfo
     '' Empty for everything that has a declared type.
     Init_         as string
 
-    '' A TYPE or CLASS's `derive equal, order, hash, text` line (tiko-lang RFC 0019): its
-    '' words, lower-cased and space-separated in the order written -- "equal hash text".
-    '' The line declares no symbol; what it gives -- the operators, and `derive text`'s
-    '' `ToText( ) as ustring` -- is offered at query time (DerivedMember). Empty otherwise.
+    '' A TYPE or CLASS's `derive equal, order, hash, text, fields` line (tiko-lang RFC 0019,
+    '' `fields` RFC 0020): its words, lower-cased and space-separated in the order written --
+    '' "equal hash text". The line declares no symbol; what it gives -- the operators, and
+    '' `derive text`'s `ToText( ) as ustring` -- is offered at query time (DerivedMember).
+    '' `derive fields` gives no member: it is what `visitfields( x, v )` needs. Empty otherwise.
     Derive_       as string
 end type
 
@@ -163,8 +164,9 @@ declare function BuiltinConstantHoverMarkdown( byref text_ as string, byref toke
 ''  Derived members (tiko-lang RFC 0019)
 '' ----------------------------------------------------------------------------
 
-'' The four words a `derive` line may name, in the RFC's order.
-const DERIVE_WORDS = "equal order hash text"
+'' The five words a `derive` line may name: RFC 0019's four in its order, then RFC 0020's
+'' `fields`.
+const DERIVE_WORDS = "equal order hash text fields"
 
 '' True when `owner`'s derive line names `word_` (lower case).
 declare function DerivesWord( byref owner as SymbolInfo, byref word_ as string ) as boolean

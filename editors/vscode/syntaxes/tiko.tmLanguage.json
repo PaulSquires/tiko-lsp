@@ -236,7 +236,7 @@
           }
         },
         {
-          "match": "(?i)^\\s*(derive)\\s+(equal|order|hash|text)(?![\\w$%&!#])(?:\\s*,\\s*(equal|order|hash|text)(?![\\w$%&!#]))?(?:\\s*,\\s*(equal|order|hash|text)(?![\\w$%&!#]))?(?:\\s*,\\s*(equal|order|hash|text)(?![\\w$%&!#]))?",
+          "match": "(?i)^\\s*(derive)\\s+(equal|order|hash|text|fields)(?![\\w$%&!#])(?:\\s*,\\s*(equal|order|hash|text|fields)(?![\\w$%&!#]))?(?:\\s*,\\s*(equal|order|hash|text|fields)(?![\\w$%&!#]))?(?:\\s*,\\s*(equal|order|hash|text|fields)(?![\\w$%&!#]))?(?:\\s*,\\s*(equal|order|hash|text|fields)(?![\\w$%&!#]))?",
           "captures": {
             "1": {
               "name": "keyword.other.tiko"
@@ -251,6 +251,9 @@
               "name": "keyword.other.tiko"
             },
             "5": {
+              "name": "keyword.other.tiko"
+            },
+            "6": {
               "name": "keyword.other.tiko"
             }
           }

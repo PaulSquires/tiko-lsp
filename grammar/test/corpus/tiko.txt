@@ -489,3 +489,55 @@ derive = derive + 1
   (identifier)
   (operator)
   (number))
+
+================================================================================
+derive fields, and visitfields / visitvalue as calls
+================================================================================
+
+type Settings
+    derive fields
+    as float64 GoalHours = 16
+end type
+
+type Day
+    derive equal, text, fields
+    as long fields
+end type
+
+dim as Settings s
+visitfields( s, v )
+visitvalue( "GoalHours", s.GoalHours, v )
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_definition
+    (identifier)
+    (derive_clause
+      (identifier))
+    (type_annotation
+      (identifier)
+      (identifier))
+    (number))
+  (type_definition
+    (identifier)
+    (derive_clause
+      (identifier)
+      (identifier)
+      (identifier))
+    (type_annotation
+      (identifier)
+      (identifier)))
+  (identifier)
+  (type_annotation
+    (identifier)
+    (identifier))
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier)
+  (string)
+  (identifier)
+  (member_access
+    (identifier))
+  (identifier))

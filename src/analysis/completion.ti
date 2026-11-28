@@ -113,7 +113,7 @@ declare function ReadMemberChain( byref text_ as string, byref tokens as TokenAr
 '' True when `offset` is where a word of a TYPE or CLASS body's derive line goes
 '' (RFC 0019): `derive |`, `derive eq|`, `derive equal, |`. `written` gets the words
 '' already on the line, each as " word " for an instr test. CollectCompletions then
-'' offers the rest of equal, order, hash and text, and nothing else.
+'' offers the rest of equal, order, hash, text and fields, and nothing else.
 declare function IsDeriveWordAt( byref text_ as string, byref tokens as TokenArray, _
                                  byref syms as SymbolTable, byval offset as long, _
                                  byref written as string ) as boolean

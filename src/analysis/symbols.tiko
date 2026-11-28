@@ -220,6 +220,7 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
         if( DerivesWord( sym, "order" ) ) then gives &= ", `<` `>` `<=` `>=`"
         if( DerivesWord( sym, "hash" ) ) then gives &= ", `hashvalue( )`"
         if( DerivesWord( sym, "text" ) ) then gives &= ", `ToText( ) as ustring`"
+        if( DerivesWord( sym, "fields" ) ) then gives &= ", `visitfields( )`"
         dim as string words_ = ""
         for i as long = 0 to len(sym.Derive_) - 1
             if( sym.Derive_[i] = 32 ) then words_ &= ", " else words_ &= chr( sym.Derive_[i] )

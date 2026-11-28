@@ -542,7 +542,7 @@ private function OnCompletion( byref srv as Server, _
     end if
 
     if( onDerive ) then
-        '' The four words are the whole answer: nothing an include declares goes there.
+        '' The five words are the whole answer: nothing an include declares goes there.
     elseif( ( ctx.Kind_ = CMPCTX_SCOPE orelse ctx.Kind_ = CMPCTX_TYPE ) andalso indexUsable ) then
         EnsureWorkspaceIndex( srv )
         incomplete_ = AddIncludedSymbols( srv, doc, ctx.Prefix, ctx.Kind_ = CMPCTX_TYPE, items )

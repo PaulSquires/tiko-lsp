@@ -689,7 +689,7 @@ sub CollectCompletions( byref text_ as string, byref tokens as TokenArray, _
     '' -- nowhere -------------------------------------------------------------
     if( ctx.Kind_ = CMPCTX_NONE ) then exit sub
 
-    '' -- after a type body's `derive` (RFC 0019): its four words, less those written
+    '' -- after a type body's `derive` (RFC 0019, 0020): its five words, less those written
     dim as string written
     if( ctx.Kind_ = CMPCTX_SCOPE andalso IsDeriveWordAt( text_, tokens, syms, offset, written ) ) then
         dim ws as containers.Array( of string ) = strings.Split( DERIVE_WORDS, " " )

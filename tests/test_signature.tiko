@@ -398,6 +398,16 @@ private sub TestIntrinsics( )
     AssertEqStr( lcase( CalleeName( ctx ) ), "enumvalue", "of enumvalue" )
     AssertEqInt( ctx.ActiveArg, 1, "in its second argument" )
 
+    '' RFC 0020's two, called as statements.
+    AssertEqStr( IntrinsicCodetip( "VisitFields" ), "VisitFields(x, v)", "visitfields" )
+    AssertTrue( ParseCodetip( IntrinsicCodetip( "visitvalue" ), params ), "visitvalue has a parameter list" )
+    AssertEqInt( params.Count( ), 3, "of three: name, e, v" )
+    if( params.Count( ) = 3 ) then AssertEqStr( params[2].Label, "v", "the third is v" )
+    Analyse( "visitfields( s, " )
+    AssertTrue( ContextAfter( "visitfields( s, ", ctx ), "`visitfields( s, ` as a statement is a call" )
+    AssertEqStr( lcase( CalleeName( ctx ) ), "visitfields", "of visitfields" )
+    AssertEqInt( ctx.ActiveArg, 1, "in its second argument" )
+
     '' `derive text`'s ToText, made up at query time: its signature parses as a
     '' declared method's does.
     Analyse( "type P" & LF & "    derive text" & LF & "end type" )
