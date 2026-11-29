@@ -198,6 +198,62 @@ scope
 end scope
 
 '' ----------------------------------------------------------------------------
+TestGroup( "lexer: interpolated strings" )
+
+scope
+    '' tiko-lang's $"...{x}..." (docs/tiko-comparison RFC-0002-interpolation). The rules
+    '' are the compiler's (tiko-lang src/lexer/interp.tiko SplitInterp); each
+    '' assertion below is one of them.
+    dim as string s1 = "s = $" & DQ & "a {x} b {y:>8} c" & DQ
+    AssertEqInt( CountKind( s1, TK_STRING ), 1, "an interpolated string is ONE string token" )
+    AssertEqInt( CountKind( s1, TK_IDENT ), 1, "its holes are not tokens of the line -- only 's' is" )
+    AssertClean( s1, "a hole, a hole with a spec: clean" )
+
+    dim as string s2 = "s = !$" & DQ & "{x}\t{y}" & DQ
+    AssertEqInt( CountKind( s2, TK_STRING ), 1, "!$" & DQ & " opens one string" )
+    AssertEqInt( CountKind( s2, TK_OP ), 1, "and its '!' is no operator -- the one TK_OP is '='" )
+    AssertClean( s2, "an escaped interpolated string: clean" )
+
+    AssertClean( "s = $" & DQ & "no holes {{x}} here" & DQ, "doubled braces are text" )
+    AssertClean( "s = " & DQ & "{x} } {3}" & DQ, "a plain string's braces are text" )
+    AssertClean( "s = !" & DQ & "{x} } {3}" & DQ, "and an escaped string's" )
+    AssertClean( "s = $" & DQ & "{f( a, b ),-6:x} {w:>{n}}" & DQ, _
+                 "a call's commas, an alignment with a spec, a nested width: clean" )
+
+    AssertOneCode( "s = $" & DQ & "a } b" & DQ, DIAGCODE_INTERPOLATED_STRING, "a lone '}' (TKO1301)" )
+    AssertOneCode( "s = $" & DQ & "{x + {y}}" & DQ, DIAGCODE_INTERPOLATED_STRING, "a brace inside a hole (TKO1302)" )
+    AssertOneCode( "s = $" & DQ & "a {} b" & DQ, DIAGCODE_INTERPOLATED_STRING, "an empty hole (TKO1303)" )
+    AssertOneCode( "s = $" & DQ & "{x" & DQ, DIAGCODE_INTERPOLATED_STRING, "a hole that does not close (TKO1307)" )
+    AssertOneCode( "s = $" & DQ & "\d{3}" & DQ, DIAGCODE_INTERPOLATED_STRING, _
+                   "a hole that is only a literal, a regex's quantifier (TKO1308)" )
+    AssertOneCode( "s = $" & DQ & "{x,y}" & DQ, DIAGCODE_INTERPOLATED_STRING, "an alignment that is no integer (TKO1309)" )
+    AssertOneCode( "s = $" & DQ & "{x,8:>4}" & DQ, DIAGCODE_INTERPOLATED_STRING, _
+                   "an alignment beside a spec's own width (TKO1309)" )
+    AssertEqStr( FirstMessage( "s = $" & DQ & "a } b" & DQ ), _
+                 "interpolated string: '}' has no '{'; write '}}' for a brace", "the compiler's own message" )
+
+    '' The block forms interpolate too, and their holes are checked.
+    dim as string Q3 = DQ & DQ & DQ
+    AssertClean( "s = $" & Q3 & LF & "    n is {n,4}" & LF & "    " & Q3, "an interpolating block string: clean" )
+    AssertOneCode( "s = !$" & Q3 & LF & "    {3}" & LF & "    " & Q3, DIAGCODE_INTERPOLATED_STRING, _
+                   "and !$" & Q3 & "'s holes are checked" )
+
+    '' The holes' expressions, in source order, a spec's nested width among them.
+    dim as string h = "s = $" & DQ & "{a} {f( b ):>{w}}" & DQ
+    dim as TokenArray toks
+    dim as DiagnosticArray dg
+    LexSource( h, toks, dg )
+    dim starts as containers.Array( of long )
+    dim ends as containers.Array( of long )
+    InterpolationHoles( h, toks[2], starts, ends )
+    AssertEqInt( starts.Count( ), 3, "three expressions: a, f( b ) and the nested w" )
+    if( starts.Count( ) = 3 ) then
+        AssertEqStr( mid( h, starts[1] + 1, ends[1] - starts[1] ), "f( b )", "the second is the call, trimmed" )
+        AssertEqStr( mid( h, starts[2] + 1, ends[2] - starts[2] ), "w", "the third is the width" )
+    end if
+end scope
+
+'' ----------------------------------------------------------------------------
 TestGroup( "lexer: numbers" )
 
 AssertEqInt( CountKind( "x = 123", TK_NUMBER ), 1, "a decimal integer" )

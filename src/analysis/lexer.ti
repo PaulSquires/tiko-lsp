@@ -124,6 +124,25 @@ type TokenArray as containers.Array( of Token )
 '' Tokenises `text_`, appending any lexical problems to `diags`.
 declare sub LexSource( byref text_ as string, byref tokens as TokenArray, byref diags as DiagnosticArray )
 
+'' AN INTERPOLATED STRING, tiko-lang's $"...{x}..." and !$"...", one-line or block
+'' (docs/tiko-comparison RFC-0002-interpolation): still ONE TK_STRING token, so the
+'' formatter, the parser and completion see a string as they always have. What is
+'' inside its holes is asked for here.
+''
+'' The holes' EXPRESSIONS as byte ranges [starts(k), ends(k)), in source order, a
+'' spec's nested width hole included. Nothing for a string that is not interpolated,
+'' has no hole, or is malformed (the lexer has reported why).
+declare sub InterpolationHoles( byref text_ as string, byref tok as Token, _
+                                byref starts as containers.Array( of long ), _
+                                byref ends as containers.Array( of long ) )
+
+'' `tokens` with every interpolated string split into its pieces: TK_STRING for the
+'' text (a hole's braces and spec included), and each hole's expression lexed as
+'' ordinary tokens at their real offsets. For colouring and for finding a name's
+'' occurrences; never for parsing.
+declare sub ExpandInterpolated( byref text_ as string, byref tokens as TokenArray, _
+                                byref out_ as TokenArray )
+
 '' The source text of a token. Cheap, and the only way to read a name.
 declare function TokenText( byref text_ as string, byref tok as Token ) as string
 

@@ -156,6 +156,12 @@ private sub TestLineSplitting( )
     next
     AssertEqInt( strings_, 3, "a three-line block string is three string tokens" )
     AssertEqInt( TypeAt( 1, 0 ), SEMTYPE_STRING, "its body line is a string, not code" )
+
+    '' An interpolated string's holes are code: a name in one is coloured as that name.
+    Analyse( "dim as long n" & LF & "print $" & chr(34) & "v={n}" & chr(34) & LF )
+    AssertEqInt( TypeAt( 1, 6 ), SEMTYPE_STRING, "the text before a hole is a string" )
+    AssertEqInt( TypeAt( 1, 11 ), SEMTYPE_VARIABLE, "a name in a hole is the variable it names" )
+    AssertEqInt( TypeAt( 1, 12 ), SEMTYPE_STRING, "and the text after it is a string again" )
 end sub
 
 '' ############################################################################

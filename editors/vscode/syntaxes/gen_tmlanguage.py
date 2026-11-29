@@ -101,11 +101,27 @@ g = {
         },
         "strings": {
             "patterns": [
+                # tiko-lang's interpolated strings (RFC-0002-interpolation): $"..." and
+                # !$"...", each {...} a hole whose expression is code; {{ and }} are braces.
+                {"name": "string.quoted.double.interpolated.tiko", "begin": '!\\$"', "end": '"(?!")',
+                 "patterns": [{"name": "constant.character.escape.tiko", "match": r'\{\{|\}\}|\\[^{}]|""'},
+                              {"include": "#interpolation"}]},
+                {"name": "string.quoted.double.interpolated.tiko", "begin": '\\$"', "end": '"(?!")',
+                 "patterns": [{"name": "constant.character.escape.tiko", "match": r'\{\{|\}\}|""'},
+                              {"include": "#interpolation"}]},
                 {"name": "string.quoted.double.escaped.tiko", "begin": '!"', "end": '"(?!")',
                  "patterns": [{"name": "constant.character.escape.tiko", "match": r'\\.|""'}]},
-                {"name": "string.quoted.double.tiko", "begin": '\\$?"', "end": '"(?!")',
+                {"name": "string.quoted.double.tiko", "begin": '"', "end": '"(?!")',
                  "patterns": [{"name": "constant.character.escape.tiko", "match": '""'}]},
             ]
+        },
+        "interpolation": {
+            "name": "meta.interpolation.tiko", "contentName": "source.tiko",
+            "begin": r'\{', "end": r'\}',
+            "beginCaptures": {"0": {"name": "punctuation.section.interpolation.begin.tiko"}},
+            "endCaptures": {"0": {"name": "punctuation.section.interpolation.end.tiko"}},
+            "patterns": [{"include": "#interpolation"}, {"include": "#numbers"}, {"include": "#keywords"},
+                         {"include": "#calls"}, {"include": "#operators"}]
         },
         "numbers": {
             "patterns": [

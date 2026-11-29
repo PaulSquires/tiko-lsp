@@ -49,12 +49,59 @@ contexts:
       scope: keyword.control.directive.tiko
 
   strings:
+    - match: '!\$"'
+      scope: punctuation.definition.string.begin.tiko
+      push: escaped-interpolated-string
+    - match: '\$"'
+      scope: punctuation.definition.string.begin.tiko
+      push: interpolated-string
     - match: '!"'
       scope: punctuation.definition.string.begin.tiko
       push: escaped-string
-    - match: '\$?"'
+    - match: '"'
       scope: punctuation.definition.string.begin.tiko
       push: string
+
+  interpolated-string:
+    - meta_scope: string.quoted.double.interpolated.tiko
+    - match: '\{\{|\}\}|""'
+      scope: constant.character.escape.tiko
+    - include: interpolation
+    - match: '"'
+      scope: punctuation.definition.string.end.tiko
+      pop: true
+    - match: '$'
+      pop: true
+
+  escaped-interpolated-string:
+    - meta_scope: string.quoted.double.interpolated.tiko
+    - match: '\{\{|\}\}|\\[^{}]|""'
+      scope: constant.character.escape.tiko
+    - include: interpolation
+    - match: '"'
+      scope: punctuation.definition.string.end.tiko
+      pop: true
+    - match: '$'
+      pop: true
+
+  interpolation:
+    - match: '\{'
+      scope: punctuation.section.interpolation.begin.tiko
+      push: interpolation-body
+
+  interpolation-body:
+    - clear_scopes: 1
+    - meta_scope: meta.interpolation.tiko
+    - match: '\}'
+      scope: punctuation.section.interpolation.end.tiko
+      pop: true
+    - match: '$'
+      pop: true
+    - include: interpolation
+    - include: numbers
+    - include: keywords
+    - include: calls
+    - include: operators
 
   escaped-string:
     - meta_scope: string.quoted.double.escaped.tiko

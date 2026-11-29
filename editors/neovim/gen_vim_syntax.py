@@ -103,7 +103,12 @@ w('syn match   tikoComment "\\<rem\\>.*$" contains=tikoTodo')
 w('syn region  tikoBlockComment start="/\'" end="\'/" contains=tikoBlockComment,tikoTodo')
 w('')
 w('" Strings: "" is an escaped quote; !"..." is the escape-sequence form.')
-w('syn region  tikoString start=+\\$\\="+ skip=+""+ end=+"+ oneline')
+w('syn region  tikoString start=+"+ skip=+""+ end=+"+ oneline')
+w('" Interpolated strings, $"..." and !$"...": each {...} is a hole of code; {{ and }} are braces.')
+w('syn region  tikoIString start=+\\$"+ skip=+""+ end=+"+ oneline contains=tikoBraces,tikoHole')
+w('syn region  tikoIString start=+!\\$"+ skip=+\\\\[^{}]\\|""+ end=+"+ oneline contains=tikoEscape,tikoBraces,tikoHole')
+w('syn match   tikoBraces contained +{{\\|}}+')
+w('syn region  tikoHole contained matchgroup=tikoHoleDelim start=+{+ end=+}+ oneline contains=ALLBUT,tikoComment,tikoBlockComment,tikoTodo')
 w('syn region  tikoString start=+!"+ skip=+\\\\.\\|""+ end=+"+ oneline contains=tikoEscape')
 w('syn match   tikoEscape contained +\\\\.+')
 w('')
@@ -128,6 +133,7 @@ for a, b in (('tikoControl', 'Conditional'), ('tikoModifier', 'StorageClass'), (
              ('tikoType', 'Type'), ('tikoOperatorWord', 'Operator'), ('tikoBuiltin', 'Function'),
              ('tikoTodo', 'Todo'), ('tikoComment', 'Comment'), ('tikoBlockComment', 'Comment'),
              ('tikoString', 'String'), ('tikoEscape', 'SpecialChar'), ('tikoNumber', 'Number'),
+             ('tikoIString', 'String'), ('tikoBraces', 'SpecialChar'), ('tikoHoleDelim', 'Delimiter'),
              ('tikoBoolean', 'Boolean'), ('tikoNull', 'Constant'), ('tikoPreProc', 'PreProc'), ('tikoInclude', 'Include'),
              ('tikoPreProcWord', 'PreProc'), ('tikoFunctionName', 'Function'), ('tikoTypeName', 'Type')):
     w('hi def link {:<17} {}'.format(a, b))

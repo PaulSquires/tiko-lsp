@@ -138,7 +138,10 @@ module.exports = grammar({
   // `interface` and `inherits` are contextual: src/scanner.c says why.
   // `match` too, as two tokens -- the statement form and the value form. And `derive`.
   externals: $ => [$._eof, $._interface_kw, $._inherits_kw, $._as_view_kw, $._partial_kw,
-                   $._match_kw, $._match_value_kw, $._derive_kw],
+                   $._match_kw, $._match_value_kw, $._derive_kw,
+                   // An interpolated string's text, for $"..." and for !$"...": the
+                   // scanner tells '""' (a quote) from the closing '"', and '{{' from a hole.
+                   $._interp_text, $._interp_text_escaped],
 
   word: $ => $._word,
 
@@ -1165,7 +1168,36 @@ module.exports = grammar({
       /\.[0-9]+([eEdD][+-]?[0-9]+)?([uUlLfFdD!#%&]{0,3})?/,
     )),
 
-    string: _ => token(choice(
+    // A STRING is a literal token, or tiko-lang's INTERPOLATED STRING (RFC-0002-
+    // interpolation): `$"{n} items"`, `!$"{who}\t{n}"`. A plain literal is still a
+    // bare (string); an interpolated one holds its holes as (interpolation) nodes,
+    // whose atoms are code, so a name in a hole is coloured as a name.
+    string: $ => choice($._string_literal, $._interpolated_string),
+
+    _interpolated_string: $ => choice(
+      seq('$"', repeat(choice($._interp_text, $.interpolation)), token.immediate('"')),
+      seq('!$"', repeat(choice($._interp_text_escaped, $.interpolation)), token.immediate('"')),
+    ),
+
+    // `{expression}`, `{expression,8}`, `{expression:spec}`. The expression ends at a
+    // ',' or ':' outside brackets; the spec is text, with nested holes for a width.
+    interpolation: $ => seq(
+      '{',
+      repeat1($._hole_atom),
+      optional(seq(',', optional($.operator), $.number)),
+      optional(seq(':', optional($.format_spec))),
+      '}',
+    ),
+
+    _hole_atom: $ => choice(
+      $.number, $.identifier, $.operator, '.', '=', $.member_access,
+      seq('(', repeat($._nested_atom), ')'),
+      seq('[', repeat($._nested_atom), ']'),
+    ),
+
+    format_spec: $ => repeat1(choice(token.immediate(/[^{}"\n]+/), $.interpolation)),
+
+    _string_literal: _ => token(choice(
       // A BLOCK STRING, tiko's multi-line literal (tiko-lang 5ad570ba): '"""' that
       // ENDS ITS LINE, then every line up to the first that starts, after blanks,
       // with '"""'. A body line is blank, or its first non-blank text is anything
@@ -1173,15 +1205,16 @@ module.exports = grammar({
       // ordinary string it is in fbc. An unterminated block matches nothing here
       // and lexes as before -- the compiler reports it (TKO0207), and the lines
       // below a half-typed block stay code until the closer is written.
+      // ...and $""" / !$""" interpolate in the compiler; here their holes are text.
       seq(
-        optional(/[!$]/),
+        optional(/!\$|[!$]/),
         /"""[ \t\r]*\n/,
         repeat(/[ \t]*([^ \t\n"][^\n]*|"[^"\n][^\n]*|""[^"\n][^\n]*|""?)?\n/),
         /[ \t]*"""/,
       ),
 
+      // `$"..."` is no longer this literal: it is the interpolated string above.
       seq(
-        optional(/[!$]/),
         '"',
         repeat(choice(/[^"\n]/, '""')),
         '"',

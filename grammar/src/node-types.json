@@ -2193,6 +2193,21 @@
     }
   },
   {
+    "type": "format_spec",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "interpolation",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "generic_parameters",
     "named": true,
     "fields": {},
@@ -2841,6 +2856,53 @@
         },
         {
           "type": "parameter_list",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "interpolation",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "format_spec",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
+          "type": "match_expression",
+          "named": true
+        },
+        {
+          "type": "member_access",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "operator",
+          "named": true
+        },
+        {
+          "type": "procedure_type",
           "named": true
         },
         {
@@ -5617,6 +5679,21 @@
     }
   },
   {
+    "type": "string",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "interpolation",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "type_alias",
     "named": true,
     "fields": {
@@ -6624,6 +6701,14 @@
     "named": false
   },
   {
+    "type": "!$\"",
+    "named": false
+  },
+  {
+    "type": "\"",
+    "named": false
+  },
+  {
     "type": "#define",
     "named": false
   },
@@ -6649,6 +6734,10 @@
   },
   {
     "type": "#module",
+    "named": false
+  },
+  {
+    "type": "$\"",
     "named": false
   },
   {
@@ -7024,10 +7113,6 @@
   {
     "type": "static",
     "named": false
-  },
-  {
-    "type": "string",
-    "named": true
   },
   {
     "type": "sub",

@@ -1130,9 +1130,14 @@ sub FindIdentifierOffsets( byref text_ as string, byref lowerName as string, _
     dim as DiagnosticArray diags
     LexSource( text_, tokens, diags )
 
-    for i as long = 0 to tokens.Count( ) - 1
-        if( tokens[i].Kind <> TK_IDENT ) then continue for
-        if( lcase( TokenText( text_, tokens[i] ) ) <> lowerName ) then continue for
-        offsets.Push( tokens[i].Start_ )
+    '' ...and the names inside an interpolated string's holes, $"{count}", which a rename
+    '' must reach as well (lexer.ti ExpandInterpolated).
+    dim as TokenArray xt
+    ExpandInterpolated( text_, tokens, xt )
+
+    for i as long = 0 to xt.Count( ) - 1
+        if( xt[i].Kind <> TK_IDENT ) then continue for
+        if( lcase( TokenText( text_, xt[i] ) ) <> lowerName ) then continue for
+        offsets.Push( xt[i].Start_ )
     next
 end sub

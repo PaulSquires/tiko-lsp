@@ -37,6 +37,8 @@ const DIAGCODE_ORPHAN_CLAUSE        = "clause-outside-block"
 '' tiko's block strings: TKO0207 and TKO0208 in the compiler.
 const DIAGCODE_UNTERMINATED_BLOCK_STRING = "unterminated-block-string"
 const DIAGCODE_BLOCK_STRING_MARGIN       = "block-string-margin"
+'' tiko's interpolated strings, $"...{x}...": TKO1301-1303 and TKO1307-1309 in the compiler.
+const DIAGCODE_INTERPOLATED_STRING       = "interpolated-string"
 
 type Diagnostic
     Severity    as DiagSeverity

@@ -23,6 +23,10 @@
 (number) @number
 (operator) @operator
 
+; An interpolated string's holes are code: the braces stand out, the spec is text.
+(interpolation "{" @punctuation.special "}" @punctuation.special)
+(format_spec) @string.special
+
 [ "(" ")" "[" "]" "{" "}" ] @punctuation.bracket
 [ "," "." ":" ] @punctuation.delimiter
 "..." @punctuation.special

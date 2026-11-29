@@ -88,6 +88,34 @@
     "strings": {
       "patterns": [
         {
+          "name": "string.quoted.double.interpolated.tiko",
+          "begin": "!\\$\"",
+          "end": "\"(?!\")",
+          "patterns": [
+            {
+              "name": "constant.character.escape.tiko",
+              "match": "\\{\\{|\\}\\}|\\\\[^{}]|\"\""
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.interpolated.tiko",
+          "begin": "\\$\"",
+          "end": "\"(?!\")",
+          "patterns": [
+            {
+              "name": "constant.character.escape.tiko",
+              "match": "\\{\\{|\\}\\}|\"\""
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.escaped.tiko",
           "begin": "!\"",
           "end": "\"(?!\")",
@@ -100,7 +128,7 @@
         },
         {
           "name": "string.quoted.double.tiko",
-          "begin": "\\$?\"",
+          "begin": "\"",
           "end": "\"(?!\")",
           "patterns": [
             {
@@ -108,6 +136,39 @@
               "match": "\"\""
             }
           ]
+        }
+      ]
+    },
+    "interpolation": {
+      "name": "meta.interpolation.tiko",
+      "contentName": "source.tiko",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.interpolation.begin.tiko"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.interpolation.end.tiko"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#interpolation"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#keywords"
+        },
+        {
+          "include": "#calls"
+        },
+        {
+          "include": "#operators"
         }
       ]
     },
