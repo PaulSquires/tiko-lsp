@@ -4,6 +4,12 @@ The extension's version is the version of the tiko-lsp server it includes.
 
 ## Unreleased
 
+- **Interpolated strings** (tiko after 0.1.8): `$"{n} items, {total:.2f} in all"` and
+  `!$"{who}\t{n}"`. A name in a hole is coloured as that name, and find-references and
+  rename reach it. A hole the compiler would refuse is reported as you type: a lone `}`, an
+  empty hole, one that does not close, a hole that is only a number (a regex's `{3}`), and a
+  bad alignment. The VS Code, Sublime and Neovim syntaxes, and the tree-sitter grammar,
+  know `!$"` and colour each hole as code.
 - **`derive`** (tiko after 0.1.8): a `derive equal, order, hash, text` line in a type or
   class body declares no field and reports nothing, and `derive` and its words colour as
   keywords only there -- `derive as int32` is still a field called `derive`, and a variable

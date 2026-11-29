@@ -60,7 +60,37 @@ enum TokenType {
     MATCH_KW,
     MATCH_VALUE_KW,
     DERIVE_KW,
+    INTERP_TEXT,
+    INTERP_TEXT_ESCAPED,
 };
+
+// AN INTERPOLATED STRING'S TEXT, up to a hole, the closing quote or the line's end.
+// '""' is a quote and '{{' / '}}' a brace, all text; a lone '"', '{' or '}' ends it
+// (the '}' is then the parser's to refuse). In !$"..." a backslash protects the next
+// byte -- never a brace, the compiler's rule (tiko-lang src/lexer/interp.tiko).
+static bool scan_interp_text(TSLexer *lexer, bool escaped) {
+    bool any = false;
+    for (;;) {
+        int32_t c = lexer->lookahead;
+        if (lexer->eof(lexer) || c == '\n' || c == '\r') break;
+        if (c == '"' || c == '{' || c == '}') {
+            lexer->advance(lexer, false);
+            if (lexer->lookahead != c) break;      // ends before it: mark_end is behind
+            lexer->advance(lexer, false);
+        } else if (escaped && c == '\\') {
+            lexer->advance(lexer, false);
+            int32_t d = lexer->lookahead;
+            if (!lexer->eof(lexer) && d != '\n' && d != '\r' && d != '{' && d != '}') {
+                lexer->advance(lexer, false);
+            }
+        } else {
+            lexer->advance(lexer, false);
+        }
+        lexer->mark_end(lexer);
+        any = true;
+    }
+    return any;
+}
 
 void *tree_sitter_tiko_external_scanner_create(void) { return NULL; }
 void tree_sitter_tiko_external_scanner_destroy(void *payload) { }
@@ -307,6 +337,14 @@ bool tree_sitter_tiko_external_scanner_scan(void *payload, TSLexer *lexer,
     bool want_match_value = valid_symbols[MATCH_VALUE_KW];
     bool want_derive = valid_symbols[DERIVE_KW];
     if (want_interface && want_inherits && valid_symbols[EOF_LINE_END]) return false;
+
+    // Inside an interpolated string, and nowhere else: no blanks are skipped, they are text.
+    if (valid_symbols[INTERP_TEXT] != valid_symbols[INTERP_TEXT_ESCAPED]) {
+        bool escaped = valid_symbols[INTERP_TEXT_ESCAPED];
+        if (!scan_interp_text(lexer, escaped)) return false;
+        lexer->result_symbol = escaped ? INTERP_TEXT_ESCAPED : INTERP_TEXT;
+        return true;
+    }
     if (want_as_view && (want_interface || want_inherits)) return false;
 
     if (want_as_view) {

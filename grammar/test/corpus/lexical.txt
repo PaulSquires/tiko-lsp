@@ -139,3 +139,52 @@ end sub
       (identifier)
       (identifier))
     (string)))
+================================================================================
+interpolated strings: holes, alignment, a spec with a nested width, !$, braces and quotes as text
+================================================================================
+
+print $"a {n} b {f( x, y ),-6:x} {w:>{c}} {{lit}} say ""hi"""
+print !$"{who}\t{n}"
+s = $""
+t = $"no hole\d"
+u = "{x} } plain"
+v = $"""
+    n is {n}
+    """
+print 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (identifier)
+  (string
+    (interpolation
+      (identifier))
+    (interpolation
+      (identifier)
+      (identifier)
+      (identifier)
+      (operator)
+      (number)
+      (format_spec))
+    (interpolation
+      (identifier)
+      (format_spec
+        (interpolation
+          (identifier)))))
+  (identifier)
+  (string
+    (interpolation
+      (identifier))
+    (interpolation
+      (identifier)))
+  (identifier)
+  (string)
+  (identifier)
+  (string)
+  (identifier)
+  (string)
+  (identifier)
+  (string)
+  (identifier)
+  (number))

@@ -483,6 +483,307 @@ private function LexBlockString( byref text_ as string, byval start_ as long, _
     return closerQuote + 3
 end function
 
+'' -- interpolated strings ------------------------------------------------------
+''
+'' The compiler's rules, tiko-lang src/lexer/interp.tiko SplitInterp, which this must
+'' agree with or the editor and the build disagree about what a hole is:
+''
+''   - $"..." and !$"..." interpolate (and $""" / !$""" blocks). '{{' and '}}' are
+''     braces; in !$"..." a backslash protects the next byte, never a brace.
+''   - A hole is '{' expression [',' alignment] [':' spec] '}'. The expression ends at
+''     the first ',', ':' or '}' outside ( ) and [ ]; a '"' or '{' in it, a line end,
+''     an empty one, or one that is only a numeric literal are refused. The alignment
+''     is '-'? digits; beside a spec that sets its own alignment, '0' or width it is
+''     refused. The spec may hold nested holes '{expression}'.
+''   - A lone '}' is refused. The first refusal stops the scan, as the compiler's does.
+
+private function IsDigit_( byval c as ubyte ) as boolean
+    return ( c >= asc("0") andalso c <= asc("9") )
+end function
+
+'' [a, b) is only a numeric literal, with an optional sign: '3', '-2', '&hFF', '.5'.
+private function OnlyLiteral_( byref text_ as string, byval a as long, byval b as long ) as boolean
+    while( a < b andalso (text_[a] = 32 orelse text_[a] = 9 orelse text_[a] = asc("+") orelse text_[a] = asc("-")) )
+        a += 1
+    wend
+    if( a >= b ) then return false
+    dim as ubyte c0 = text_[a]
+    if( IsDigit_( c0 ) = false andalso c0 <> asc(".") andalso c0 <> asc("&") ) then return false
+    for k as long = a to b - 1
+        dim as ubyte c = text_[k]
+        dim as boolean ok = IsDigit_( c ) orelse c = asc(".") orelse c = asc("&") orelse c = asc("_") orelse _
+                            ( c >= asc("A") andalso c <= asc("Z") ) orelse ( c >= asc("a") andalso c <= asc("z") )
+        if( ok = false ) then return false
+    next
+    return true
+end function
+
+type InterpScan_
+    errAt   as long        '' -1 when the text is good
+    errMsg  as string
+    starts  as containers.Array( of long )
+    ends    as containers.Array( of long )
+end type
+
+private sub InterpFail_( byref r as InterpScan_, byval at as long, byref msg as string )
+    if( r.errAt >= 0 ) then exit sub
+    r.errAt = at
+    r.errMsg = msg
+end sub
+
+'' One expression from j to the first stop outside brackets; j is left on the stop, or
+'' at b when there is none (or a line ends first).
+private sub InterpExpr_( byref text_ as string, byref j as long, byval b as long, _
+                         byval stopComma as boolean, byref r as InterpScan_ )
+    dim as long depth = 0
+    while( j < b )
+        dim as ubyte c = text_[j]
+        if( c = 10 orelse c = 13 ) then j = b : exit sub
+        if( c = asc("""") ) then InterpFail_( r, j, "interpolated string: a hole cannot contain '""'" ) : j = b : exit sub
+        if( c = asc("{") ) then InterpFail_( r, j, "interpolated string: a hole cannot contain '{'" ) : j = b : exit sub
+        if( c = asc("(") orelse c = asc("[") ) then
+            depth += 1
+        elseif( c = asc(")") orelse c = asc("]") ) then
+            if( depth > 0 ) then depth -= 1
+        elseif( depth = 0 ) then
+            if( c = asc("}") orelse c = asc(":") ) then exit sub
+            if( stopComma andalso c = asc(",") ) then exit sub
+        end if
+        j += 1
+    wend
+end sub
+
+private sub InterpArg_( byref text_ as string, byval a as long, byval b as long, _
+                        byval holeAt as long, byref r as InterpScan_ )
+    while( a < b andalso (text_[a] = 32 orelse text_[a] = 9) )
+        a += 1
+    wend
+    while( b > a andalso (text_[b - 1] = 32 orelse text_[b - 1] = 9) )
+        b -= 1
+    wend
+    if( a >= b ) then
+        InterpFail_( r, holeAt, "interpolated string: a hole needs an expression" )
+    elseif( OnlyLiteral_( text_, a, b ) ) then
+        InterpFail_( r, holeAt, "interpolated string: a hole cannot be only a literal; for a brace in the text " & _
+                                "(a regular expression's '{3}'), write '{{3}}', or use ""..."", which has no holes" )
+    end if
+    r.starts.Push( a )
+    r.ends.Push( b )
+end sub
+
+'' The text [a, b) of a literal, scanned; 'escaped' for !$"...".
+private sub ScanInterp_( byref text_ as string, byval a as long, byval b as long, _
+                         byval escaped as boolean, byref r as InterpScan_ )
+    r.errAt = -1
+    dim as long i = a
+    while( i < b andalso r.errAt < 0 )
+        dim as ubyte c = text_[i]
+        dim as boolean twice = ( i + 1 < b andalso text_[i + 1] = c )
+        if( c = asc("""") andalso twice ) then
+            i += 2
+        elseif( escaped andalso c = asc("\") andalso i + 1 < b andalso text_[i + 1] <> asc("{") andalso text_[i + 1] <> asc("}") ) then
+            i += 2
+        elseif( (c = asc("{") orelse c = asc("}")) andalso twice ) then
+            i += 2
+        elseif( c = asc("}") ) then
+            InterpFail_( r, i, "interpolated string: '}' has no '{'; write '}}' for a brace" )
+        elseif( c = asc("{") ) then
+            dim as long h = i
+            dim as long j = h + 1
+            InterpExpr_( text_, j, b, true, r )
+            if( r.errAt >= 0 ) then exit while
+            if( j >= b ) then InterpFail_( r, h, "interpolated string: '{' has no '}' before the end of the literal" ) : exit while
+            InterpArg_( text_, h + 1, j, h, r )
+            if( r.errAt >= 0 ) then exit while
+
+            '' ',alignment'
+            dim as boolean hasAlign = false
+            dim as long alignAt = j
+            if( text_[j] = asc(",") ) then
+                hasAlign = true
+                j += 1
+                while( j < b andalso (text_[j] = 32 orelse text_[j] = 9) )
+                    j += 1
+                wend
+                if( j < b andalso text_[j] = asc("-") ) then j += 1
+                dim as long d0 = j
+                while( j < b andalso IsDigit_( text_[j] ) )
+                    j += 1
+                wend
+                dim as long digits = j - d0
+                while( j < b andalso (text_[j] = 32 orelse text_[j] = 9) )
+                    j += 1
+                wend
+                if( digits = 0 orelse j >= b orelse (text_[j] <> asc(":") andalso text_[j] <> asc("}")) ) then
+                    InterpFail_( r, alignAt, "interpolated string: the alignment must be an integer, as in ',8' or ',-8'" )
+                    exit while
+                end if
+            end if
+
+            '' ':spec', with nested holes
+            if( text_[j] = asc(":") ) then
+                dim as long s0 = j + 1
+                dim as long e = s0
+                dim as long nest = 0
+                while( e < b )
+                    if( text_[e] = 10 orelse text_[e] = 13 ) then e = b : exit while
+                    if( text_[e] = asc("{") ) then
+                        nest += 1
+                    elseif( text_[e] = asc("}") ) then
+                        if( nest = 0 ) then exit while
+                        nest -= 1
+                    end if
+                    e += 1
+                wend
+                if( e >= b ) then InterpFail_( r, h, "interpolated string: '{' has no '}' before the end of the literal" ) : exit while
+                if( hasAlign ) then
+                    '' [[fill]align][sign]['#']['0'][width]: the alignment clashes with any of
+                    '' align, '0' or width.
+                    dim as long k = s0
+                    dim as boolean clash = false
+                    if( e - s0 >= 2 andalso instr( "<>^", chr( text_[s0 + 1] ) ) > 0 ) then clash = true
+                    if( e - s0 >= 1 andalso instr( "<>^", chr( text_[s0] ) ) > 0 ) then clash = true
+                    if( k < e andalso instr( "+- ", chr( text_[k] ) ) > 0 ) then k += 1
+                    if( k < e andalso text_[k] = asc("#") ) then k += 1
+                    if( k < e andalso (IsDigit_( text_[k] ) orelse text_[k] = asc("{")) ) then clash = true
+                    if( clash ) then
+                        InterpFail_( r, alignAt, "interpolated string: the alignment and the spec both set the alignment, padding or width" )
+                        exit while
+                    end if
+                end if
+                dim as long k2 = s0
+                while( k2 < e )
+                    if( text_[k2] = asc("""") ) then InterpFail_( r, k2, "interpolated string: a hole cannot contain '""'" ) : exit while
+                    if( text_[k2] = asc("{") ) then
+                        dim as long q = k2 + 1
+                        InterpExpr_( text_, q, e, false, r )
+                        if( r.errAt >= 0 ) then exit while
+                        if( q >= e orelse text_[q] <> asc("}") ) then InterpFail_( r, k2, "interpolated string: '{' has no '}' before the end of the literal" ) : exit while
+                        InterpArg_( text_, k2 + 1, q, k2, r )
+                        k2 = q + 1
+                        continue while
+                    end if
+                    k2 += 1
+                wend
+                if( r.errAt >= 0 ) then exit while
+                j = e
+            end if
+            i = j + 1
+        else
+            i += 1
+        end if
+    wend
+end sub
+
+'' Where an interpolated literal's text is: [a, b), and whether it is !$. False for a
+'' string that is not interpolated.
+private function InterpRange_( byref text_ as string, byref tok as Token, _
+                               byref a as long, byref b as long, byref escaped as boolean ) as boolean
+    dim as long s = tok.Start_
+    dim as long e = tok.Start_ + tok.Length_
+    dim as long n = len(text_)
+    if( tok.Kind <> TK_STRING orelse e > n orelse tok.Length_ < 3 ) then return false
+    dim as long q
+    if( text_[s] = asc("$") andalso text_[s + 1] = asc("""") ) then
+        escaped = false : q = s + 1
+    elseif( text_[s] = asc("!") andalso text_[s + 1] = asc("$") andalso text_[s + 2] = asc("""") ) then
+        escaped = true : q = s + 2
+    else
+        return false
+    end if
+    if( IsBlockOpener( text_, q ) ) then
+        '' A block: from the line after the opener to the closing line's '"""'.
+        dim as long j = q + 3
+        while( j < e andalso text_[j] <> 10 )
+            j += 1
+        wend
+        a = j + 1
+        b = e - 3
+        if( b < a ) then b = a
+        return true
+    end if
+    a = q + 1
+    b = e
+    if( b > a andalso text_[b - 1] = asc("""") ) then b -= 1     '' unterminated: to the line's end
+    return true
+end function
+
+sub InterpolationHoles( byref text_ as string, byref tok as Token, _
+                        byref starts as containers.Array( of long ), _
+                        byref ends as containers.Array( of long ) )
+    starts.Clear( )
+    ends.Clear( )
+    dim as long a, b
+    dim as boolean escaped
+    if( InterpRange_( text_, tok, a, b, escaped ) = false ) then exit sub
+    dim as InterpScan_ r
+    ScanInterp_( text_, a, b, escaped, r )
+    if( r.errAt >= 0 ) then exit sub
+    for k as long = 0 to r.starts.Count( ) - 1
+        starts.Push( r.starts[k] )
+        ends.Push( r.ends[k] )
+    next
+end sub
+
+'' The compiler's refusals for one string token, reported where the compiler reports them.
+private sub CheckInterpolated_( byref text_ as string, byval start_ as long, byval length_ as long, _
+                                byref diags as DiagnosticArray )
+    dim as Token t
+    t.Kind = TK_STRING
+    t.Start_ = start_
+    t.Length_ = length_
+    dim as long a, b
+    dim as boolean escaped
+    if( InterpRange_( text_, t, a, b, escaped ) = false ) then exit sub
+    dim as InterpScan_ r
+    ScanInterp_( text_, a, b, escaped, r )
+    if( r.errAt >= 0 ) then
+        AddDiagnostic( diags, DIAG_ERROR, r.errAt, r.errAt + 1, DIAGCODE_INTERPOLATED_STRING, r.errMsg )
+    end if
+end sub
+
+sub ExpandInterpolated( byref text_ as string, byref tokens as TokenArray, _
+                        byref out_ as TokenArray )
+    out_.Clear( )
+    dim starts as containers.Array( of long )
+    dim ends as containers.Array( of long )
+    for i as long = 0 to tokens.Count( ) - 1
+        dim as Token tok = tokens[i]
+        if( tok.Kind = TK_STRING ) then InterpolationHoles( text_, tok, starts, ends )
+        if( tok.Kind <> TK_STRING orelse starts.Count( ) = 0 ) then
+            out_.Push( tok )
+            continue for
+        end if
+        dim as long at = tok.Start_
+        for k as long = 0 to starts.Count( ) - 1
+            if( starts[k] > at ) then
+                dim as Token piece
+                piece.Kind = TK_STRING
+                piece.Start_ = at
+                piece.Length_ = starts[k] - at
+                out_.Push( piece )
+            end if
+            dim as TokenArray holeToks
+            dim as DiagnosticArray ignored
+            LexSource( mid( text_, starts[k] + 1, ends[k] - starts[k] ), holeToks, ignored )
+            for h as long = 0 to holeToks.Count( ) - 1
+                dim as Token ht = holeToks[h]
+                if( ht.Kind = TK_EOF orelse ht.Kind = TK_EOL ) then continue for
+                ht.Start_ += starts[k]
+                out_.Push( ht )
+            next
+            at = ends[k]
+        next
+        if( tok.Start_ + tok.Length_ > at ) then
+            dim as Token piece
+            piece.Kind = TK_STRING
+            piece.Start_ = at
+            piece.Length_ = tok.Start_ + tok.Length_ - at
+            out_.Push( piece )
+        end if
+    next
+end sub
+
 sub LexSource( byref text_ as string, byref tokens as TokenArray, byref diags as DiagnosticArray )
     EnsureKeywords( )
     tokens.Clear( )
@@ -642,6 +943,13 @@ sub LexSource( byref text_ as string, byref tokens as TokenArray, byref diags as
                     quoteAt = i + 1
                 end if
             end if
+            '' !$"...": tiko-lang's escaped interpolated string (RFC-0002-interpolation).
+            if( isString = false andalso c = asc("!") andalso i + 2 < n ) then
+                if( text_[i + 1] = asc("$") andalso text_[i + 2] = asc("""") ) then
+                    isString = true
+                    quoteAt = i + 2
+                end if
+            end if
         end if
 
         '' A BLOCK STRING: '"""' that ends its line. One token from the opener to
@@ -652,6 +960,7 @@ sub LexSource( byref text_ as string, byref tokens as TokenArray, byref diags as
             dim as long start_ = i
             i = LexBlockString( text_, start_, quoteAt, diags )
             Emit( tokens, TK_STRING, start_, i - start_ )
+            CheckInterpolated_( text_, start_, i - start_, diags )
             atLineStart = false
             continue while
         end if
@@ -693,6 +1002,7 @@ sub LexSource( byref text_ as string, byref tokens as TokenArray, byref diags as
             end if
 
             Emit( tokens, TK_STRING, start_, i - start_ )
+            CheckInterpolated_( text_, start_, i - start_, diags )
             atLineStart = false
             continue while
         end if

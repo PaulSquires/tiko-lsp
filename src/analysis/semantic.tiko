@@ -226,8 +226,12 @@ sub ComputeSemanticTokens( byref text_ as string, byref idx as LineIndex, _
     next
 
     '' -- one classified span per token ---------------------------------------
-    for i as long = 0 to tokens.Count( ) - 1
-        dim as Token tok = tokens[i]
+    '' An interpolated string's holes are code, coloured as code: the string token
+    '' split into its text and each hole's tokens (lexer.ti ExpandInterpolated).
+    dim as TokenArray xt
+    ExpandInterpolated( text_, tokens, xt )
+    for i as long = 0 to xt.Count( ) - 1
+        dim as Token tok = xt[i]
         if( tok.Length_ <= 0 ) then continue for
 
         dim as long type_ = -1
@@ -244,8 +248,8 @@ sub ComputeSemanticTokens( byref text_ as string, byref idx as LineIndex, _
                 '' The declaration site first: it is exact, and it is the only
                 '' place the `declaration` modifier is honest.
                 dim as long packed = 0
-                if( IsSetSection( text_, tokens, i ) orelse IsMatchKeyword( text_, tokens, i ) orelse _
-                    IsDeriveKeyword( text_, tokens, symbols, i ) ) then
+                if( IsSetSection( text_, xt, i ) orelse IsMatchKeyword( text_, xt, i ) orelse _
+                    IsDeriveKeyword( text_, xt, symbols, i ) ) then
                     packed = SEMTYPE_KEYWORD * 16
                 elseif( declAt.TryGet( tok.Start_, packed ) = false ) then
                     if( byName.TryGet( lcase( TokenText( text_, tok ) ), packed ) = false ) then
@@ -260,13 +264,13 @@ sub ComputeSemanticTokens( byref text_ as string, byref idx as LineIndex, _
                         if( builtinType = false ) then _
                             builtinType = len( BuiltinSliceUnit( TokenText( text_, tok ) ) ) > 0
                         '' ...and span, the array slice, where `( of` follows it.
-                        if( builtinType = false ) then builtinType = IsSpanTypeAt( text_, tokens, i )
-                        if( builtinType ) then builtinType = ( IsMemberAccess( text_, tokens, i ) = false )
+                        if( builtinType = false ) then builtinType = IsSpanTypeAt( text_, xt, i )
+                        if( builtinType ) then builtinType = ( IsMemberAccess( text_, xt, i ) = false )
                         '' ...and its predeclared constant, nullptr: coloured as a
                         '' file-level CONST is, readonly and static.
                         dim as boolean builtinConst = _
                             len( BuiltinConstantDecl( TokenText( text_, tok ) ) ) > 0
-                        if( builtinConst ) then builtinConst = ( IsMemberAccess( text_, tokens, i ) = false )
+                        if( builtinConst ) then builtinConst = ( IsMemberAccess( text_, xt, i ) = false )
                         if( builtinType ) then
                             packed = SEMTYPE_TYPE * 16
                         elseif( builtinConst ) then

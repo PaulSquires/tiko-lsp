@@ -248,6 +248,16 @@ scope
     FindIdentifierOffsets( src, "", offsets )
     AssertEqInt( offsets.Count( ), 0, "an empty name yields nothing" )
 
+    '' ...and the uses inside an interpolated string's holes, which a rename must reach
+    '' -- not the same word in the text around them.
+    dim as string isrc = "dim as long counter" & LF & _
+                         "print $" & chr(34) & "{counter} of {counter,4} counter" & chr(34)
+    FindIdentifierOffsets( isrc, "counter", offsets )
+    AssertEqInt( offsets.Count( ), 3, "the declaration and the two holes, not the text" )
+    if( offsets.Count( ) = 3 ) then
+        AssertEqInt( offsets[1], instr( isrc, "{counter}" ), "the first hole's name, at its own offset" )
+    end if
+
     '' Case-insensitively, as the language is.
     FindIdentifierOffsets( "dim as long Total" & LF & "TOTAL = 1" & LF & "total += 2", "total", offsets )
     AssertEqInt( offsets.Count( ), 3, "matching ignores case" )

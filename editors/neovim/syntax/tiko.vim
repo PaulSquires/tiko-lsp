@@ -58,7 +58,12 @@ syn match   tikoComment "\<rem\>.*$" contains=tikoTodo
 syn region  tikoBlockComment start="/'" end="'/" contains=tikoBlockComment,tikoTodo
 
 " Strings: "" is an escaped quote; !"..." is the escape-sequence form.
-syn region  tikoString start=+\$\="+ skip=+""+ end=+"+ oneline
+syn region  tikoString start=+"+ skip=+""+ end=+"+ oneline
+" Interpolated strings, $"..." and !$"...": each {...} is a hole of code; {{ and }} are braces.
+syn region  tikoIString start=+\$"+ skip=+""+ end=+"+ oneline contains=tikoBraces,tikoHole
+syn region  tikoIString start=+!\$"+ skip=+\\[^{}]\|""+ end=+"+ oneline contains=tikoEscape,tikoBraces,tikoHole
+syn match   tikoBraces contained +{{\|}}+
+syn region  tikoHole contained matchgroup=tikoHoleDelim start=+{+ end=+}+ oneline contains=ALLBUT,tikoComment,tikoBlockComment,tikoTodo
 syn region  tikoString start=+!"+ skip=+\\.\|""+ end=+"+ oneline contains=tikoEscape
 syn match   tikoEscape contained +\\.+
 
@@ -91,6 +96,9 @@ hi def link tikoBlockComment  Comment
 hi def link tikoString        String
 hi def link tikoEscape        SpecialChar
 hi def link tikoNumber        Number
+hi def link tikoIString       String
+hi def link tikoBraces        SpecialChar
+hi def link tikoHoleDelim     Delimiter
 hi def link tikoBoolean       Boolean
 hi def link tikoNull          Constant
 hi def link tikoPreProc       PreProc
