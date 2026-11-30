@@ -29,6 +29,10 @@ The extension's version is the version of the tiko-lsp server it includes.
   procedures (`VisitFields(x, v)`, `VisitValue(name, e, v)`); a procedure of your own with
   one of those names still takes their place.
 
+- **`type T nomove`** (tiko 0.1.9): a type that is never relocated keeps its name -- the
+  outline, hover and member completion of `std/tasks`' `WaitGroup` work -- and the tree-sitter
+  grammar parses `nomove` and `extern "c"` on a type's header line.
+
 ## 0.1.8
 
 - No changes to the server or the extension: this version follows tiko 0.1.8.
