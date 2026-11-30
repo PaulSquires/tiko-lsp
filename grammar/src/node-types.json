@@ -483,6 +483,16 @@
           }
         ]
       },
+      "layout": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -5864,6 +5874,16 @@
           }
         ]
       },
+      "layout": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -7048,6 +7068,10 @@
   },
   {
     "type": "next",
+    "named": false
+  },
+  {
+    "type": "nomove",
     "named": false
   },
   {

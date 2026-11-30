@@ -2516,6 +2516,51 @@
           ]
         },
         {
+          "type": "ALIAS",
+          "content": {
+            "type": "TOKEN",
+            "content": {
+              "type": "PREC",
+              "value": 2,
+              "content": {
+                "type": "PATTERN",
+                "value": "[nN][oO][mM][oO][vV][eE]"
+              }
+            }
+          },
+          "named": false,
+          "value": "nomove"
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "TOKEN",
+                "content": {
+                  "type": "PREC",
+                  "value": 2,
+                  "content": {
+                    "type": "PATTERN",
+                    "value": "[eE][xX][tT][eE][rR][nN]"
+                  }
+                }
+              },
+              "named": false,
+              "value": "extern"
+            },
+            {
+              "type": "FIELD",
+              "name": "layout",
+              "content": {
+                "type": "SYMBOL",
+                "name": "string"
+              }
+            }
+          ]
+        },
+        {
           "type": "SEQ",
           "members": [
             {

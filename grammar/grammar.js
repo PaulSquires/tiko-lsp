@@ -523,6 +523,12 @@ module.exports = grammar({
 
     _type_header_tail: $ => choice(
       seq(kw('extends'), field('base', $._type)),
+      // tiko-lang's `type WaitGroup nomove` (move semantics): a type that is never
+      // relocated, after the name or after the base. Contextual, as in the
+      // compiler -- `nomove` is an identifier everywhere else.
+      kw('nomove'),
+      // `type curl_hstsentry extern "c"`: C layout for the type.
+      seq(kw('extern'), field('layout', $.string)),
       seq(kw('field'), '=', $.number),
       $.generic_parameters,
       // fbc's spelling on the header line, `type X extends Object implements I`,

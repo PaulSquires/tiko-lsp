@@ -41,7 +41,7 @@
   "select" "case" "is" "match"
   "for" "next" "while" "wend" "do" "loop" "until"
   "exit" "continue" "end"
-  "as" "of" "extends" "field" "explicit" "once"
+  "as" "of" "extends" "field" "nomove" "explicit" "once"
   "channel" "link"
   "class" "interface" "inherits" "implements" "partial" "derive"
 ] @keyword
