@@ -404,7 +404,9 @@ private function ReadName( byref text_ as string, byref tokens as TokenArray, _
         if( t.Kind = TK_KEYWORD andalso wantName ) then
             keywordName = ( lcase( TokenText( text_, t ) ) <> "explicit" )
         end if
-        if( t.Kind = TK_IDENT orelse keywordName ) then
+        '' Only where a name part is wanted: a word straight after a name ends it --
+        '' 'type WaitGroup nomove' is the type WaitGroup, not 'WaitGroupnomove'.
+        if( ( t.Kind = TK_IDENT andalso wantName ) orelse keywordName ) then
             name_ &= TokenText( text_, t )
             wantName = false
         elseif( t.Kind = TK_OP andalso TokenText( text_, t ) = "." ) then
