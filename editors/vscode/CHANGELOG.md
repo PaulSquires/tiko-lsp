@@ -2,6 +2,13 @@
 
 The extension's version is the version of the tiko-lsp server it includes.
 
+## 0.2.0
+
+- **`project.toml`** (tiko 0.2.0): a package's manifest may be named `project.toml` as well
+  as `tiko.toml`, and `project.toml` is read first when both are there, as the compiler
+  does. Module resolution, the workspace's manifest lookup and the reload on a changed
+  manifest take either name.
+
 ## 0.1.9
 
 - **Interpolated strings** (tiko 0.1.9): `$"{n} items, {total:.2f} in all"` and
