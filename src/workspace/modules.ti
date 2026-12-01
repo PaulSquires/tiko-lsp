@@ -60,8 +60,14 @@ declare sub ModuleCandidates( byref importerPath as string, byref importPath as 
                               byref roots as PathArray, byref outDirs as PathArray, _
                               byval memo as ManifestMemo ptr = 0 )
 
-'' The nearest directory at or above `dir_` holding a tiko.toml, or "".
+'' The nearest directory at or above `dir_` holding a project.toml or tiko.toml, or "".
 declare function ManifestDirAbove( byref dir_ as string ) as string
+
+'' The manifest in `dir_`, full: project.toml, else tiko.toml, else "".
+declare function ManifestFileIn( byref dir_ as string ) as string
+
+'' Does the path name a manifest: its last component project.toml or tiko.toml, any case?
+declare function IsManifestPath( byref path_ as string ) as boolean
 
 '' The toolchain's package tree, or "" when none can be found. First choice first: what the
 '' client configured (initializationOptions.packagePaths -- SetConfiguredPackageDirs), then

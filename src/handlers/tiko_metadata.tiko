@@ -6,6 +6,7 @@
 #include once "tiko_metadata.ti"
 #include once "workspace_symbols.ti"
 #include once "../workspace/metadata.ti"
+#include once "../workspace/modules.ti"
 #include once "../utils/uri.ti"
 
 private function OnTikoMetadata( byref srv as Server, _
@@ -30,11 +31,16 @@ private function OnTikoMetadata( byref srv as Server, _
     if( doc.Parse( js ) = false ) then return rb.NewNull( )
 
     dim as JsonNode result_ = rb.NewObject( )
+    '' project.toml or tiko.toml, whichever the package has.
+    dim as string mf = ManifestFileIn( md )
+    if( len(mf) = 0 ) then
 #ifdef __FB_WIN32__
-    rb.SetStr( result_, "manifest", PathToUri( md & "\tiko.toml" ) )
+        mf = md & "\tiko.toml"
 #else
-    rb.SetStr( result_, "manifest", PathToUri( md & "/tiko.toml" ) )
+        mf = md & "/tiko.toml"
 #endif
+    end if
+    rb.SetStr( result_, "manifest", PathToUri( mf ) )
     rb.SetNode( result_, "metadata", rb.CopyOf( doc.Root( ) ) )
     return result_
 end function

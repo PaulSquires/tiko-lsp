@@ -37,10 +37,10 @@ end function
 private sub ReadManifest( byref dir_ as string, byref name_ as string, _
                           byref depNames as PathArray, byref depPaths as PathArray )
     name_ = ""
+    dim as string mf = ManifestFileIn( dir_ )
+    if( len(mf) = 0 ) then exit sub
     dim as string text_
-    if( ReadSourceFile( dir_ & "\tiko.toml", text_ ) = false ) then
-        if( ReadSourceFile( dir_ & "/tiko.toml", text_ ) = false ) then exit sub
-    end if
+    if( ReadSourceFile( mf, text_ ) = false ) then exit sub
 
     dim as string table_ = ""
     dim as long p = 1
@@ -90,11 +90,39 @@ private sub ReadManifest( byref dir_ as string, byref name_ as string, _
     wend
 end sub
 
+'' A PACKAGE'S MANIFEST is project.toml or tiko.toml: one format under two names, as tiko-lang
+'' reads it (both in one folder is its TKO0144; project.toml is the one named then).
+function ManifestFileIn( byref dir_ as string ) as string
+    if( len(dir_) = 0 ) then return ""
+#ifdef __FB_WIN32__
+    dim as string sep = "\"
+#else
+    dim as string sep = "/"
+#endif
+    if( fs.IsFile( dir_ & sep & "project.toml" ) ) then return dir_ & sep & "project.toml"
+    if( fs.IsFile( dir_ & sep & "tiko.toml" ) ) then return dir_ & sep & "tiko.toml"
+    return ""
+end function
+
+'' Does the path's last component read project.toml or tiko.toml (any case)?
+function IsManifestPath( byref path_ as string ) as boolean
+    dim as string low = lcase( path_ )
+    dim as long n = len(low)
+    for i as long = n to 1 step -1
+        dim as ubyte ch = low[i - 1]
+        if( ch = asc( "/" ) orelse ch = asc( "\" ) ) then
+            low = mid( low, i + 1 )
+            exit for
+        end if
+    next
+    return low = "project.toml" orelse low = "tiko.toml"
+end function
+
 function ManifestDirAbove( byref dir_ as string ) as string
     dim as string d = dir_
     for guard as long = 0 to 64
         if( len(d) = 0 ) then exit for
-        if( fs.IsFile( d & "\tiko.toml" ) orelse fs.IsFile( d & "/tiko.toml" ) ) then return d
+        if( len( ManifestFileIn( d ) ) > 0 ) then return d
         dim as string up_ = DirPart( d )
         if( len(up_) = 0 orelse up_ = d ) then exit for
         d = up_

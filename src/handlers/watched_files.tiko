@@ -10,6 +10,7 @@
 #include once "../utils/logging.ti"
 #include once "../utils/uri.ti"
 #include once "../workspace/metadata.ti"
+#include once "../workspace/modules.ti"
 
 '' FileChangeType, from the specification.
 const FILECHANGE_CREATED = 1
@@ -91,7 +92,7 @@ private function OnDidChangeWatchedFiles( byref srv as Server, _
                                           byref rb as JsonBuilder, _
                                           byref err_ as RpcError ) as JsonNode
 
-    '' A CHANGED tiko.toml, WITH A COMPILER CONFIGURED, is a new scan: what the compiler says
+    '' A CHANGED project.toml OR tiko.toml, WITH A COMPILER CONFIGURED, is a new scan: what the compiler says
     '' (workspace/metadata.ti) is read ahead of every scan, and a manifest moves where every
     '' import of its package resolves -- not one file, all of them. Started even over a scan
     '' in flight, which may have read the manifest before it changed. Without a compiler,
@@ -99,11 +100,7 @@ private function OnDidChangeWatchedFiles( byref srv as Server, _
     if( len( CompilerPath( ) ) > 0 ) then
         for each mc in ArrayOf( req.Params( ).Member( "changes" ) )
             dim as string mp = UriToPath( mc.Member( "uri" ).AsString( "" ) )
-            dim as long n = len(mp)
-            if( n < 9 ) then continue for
-            if( lcase( right( mp, 9 ) ) <> "tiko.toml" ) then continue for
-            dim as ubyte sep = iif( n = 9, asc( "/" ), mp[n - 10] )
-            if( sep <> asc( "/" ) andalso sep <> asc( "\" ) ) then continue for
+            if( IsManifestPath( mp ) = false ) then continue for
             LogInfo( "watched files: " & mp & " changed -- re-reading the compiler's metadata " & _
                      "and the workspace" )
             StartWorkspaceIndex( srv )

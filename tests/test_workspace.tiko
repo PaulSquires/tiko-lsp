@@ -935,6 +935,23 @@ end scope
 setenviron "TIKO_INCLUDE="
 setenviron "TIKO_PKG="
 
+'' A PACKAGE'S MANIFEST UNDER EITHER NAME: tests/fixtures/projtoml has project.toml (tiko-lang
+'' reads it as tiko.toml), tests/fixtures/modules/pkgproj a tiko.toml.
+scope
+    dim as string pt = g_Root & NativePath( "\tests\fixtures\projtoml" )
+    AssertEqStr( lcase( ManifestFileIn( pt ) ), lcase( pt & NativePath( "\project.toml" ) ), _
+                 "project.toml is a folder's manifest" )
+    AssertEqStr( lcase( ManifestDirAbove( pt & NativePath( "\src" ) ) ), lcase( pt ), _
+                 "and is found from a folder below it" )
+    dim as string tk = ManifestDirAbove( g_Root & NativePath( "\tests\fixtures\modules\pkgproj" ) )
+    AssertTrue ( len( tk ) > 0 andalso lcase( right( ManifestFileIn( tk ), 9 ) ) = "tiko.toml", _
+                 "tiko.toml still is" )
+    AssertTrue ( IsManifestPath( NativePath( "c:\x\Project.TOML" ) ), "a path to project.toml names a manifest" )
+    AssertTrue ( IsManifestPath( "/x/tiko.toml" ), "so does one to tiko.toml" )
+    AssertFalse( IsManifestPath( "/x/myproject.toml" ), "a name that only ends in project.toml does not" )
+    AssertFalse( IsManifestPath( "/x/settings.toml" ), "nor another .toml" )
+end scope
+
 '' ############################################################################
 ''  Toolchain headers
 ''

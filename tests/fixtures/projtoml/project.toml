@@ -1,0 +1,6 @@
+# a package whose manifest is project.toml (tiko-lang accepts both names)
+[package]
+name = "pt"
+
+[run]
+command_line = "-v"
