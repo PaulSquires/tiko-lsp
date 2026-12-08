@@ -143,6 +143,19 @@ private function IsDelegateKeyword( byref text_ as string, byref tokens as Token
     return tokens[i + 1].Kw = KW_SUB orelse tokens[i + 1].Kw = KW_FUNCTION
 end function
 
+'' tiko-lang's `discard f( x )`, a call whose must-use result (TKO1151) is dropped on purpose:
+'' a keyword only first in a statement and directly before a name, as the compiler reads it --
+'' `discard = 3`, `discard( 1 )` and `x.discard` stay names.
+private function IsDiscardKeyword( byref text_ as string, byref tokens as TokenArray, byval i as long ) as boolean
+    if( lcase( TokenText( text_, tokens[i] ) ) <> "discard" ) then return false
+    if( i + 1 >= tokens.Count( ) ) then return false
+    if( tokens[i + 1].Kind <> TK_IDENT ) then return false
+    if( i = 0 ) then return true
+    dim as Token prev_ = tokens[i - 1]
+    if( prev_.Kind = TK_KEYWORD ) then return prev_.Kw = KW_THEN orelse prev_.Kw = KW_ELSE
+    return prev_.Kind = TK_EOL orelse prev_.Kind = TK_COLON
+end function
+
 private function IsMatchKeyword( byref text_ as string, byref tokens as TokenArray, byval i as long ) as boolean
     dim as string w = lcase( TokenText( text_, tokens[i] ) )
     if( w <> "match" andalso w <> "starts" ) then return false
@@ -258,7 +271,7 @@ sub ComputeSemanticTokens( byref text_ as string, byref idx as LineIndex, _
                 '' place the `declaration` modifier is honest.
                 dim as long packed = 0
                 if( IsSetSection( text_, xt, i ) orelse IsMatchKeyword( text_, xt, i ) orelse _
-                    IsDelegateKeyword( text_, xt, i ) orelse _
+                    IsDelegateKeyword( text_, xt, i ) orelse IsDiscardKeyword( text_, xt, i ) orelse _
                     IsDeriveKeyword( text_, xt, symbols, i ) ) then
                     packed = SEMTYPE_KEYWORD * 16
                 elseif( declAt.TryGet( tok.Start_, packed ) = false ) then

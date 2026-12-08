@@ -2532,6 +2532,22 @@
           "value": "nomove"
         },
         {
+          "type": "ALIAS",
+          "content": {
+            "type": "TOKEN",
+            "content": {
+              "type": "PREC",
+              "value": 2,
+              "content": {
+                "type": "PATTERN",
+                "value": "[mM][uU][sS][tT][uU][sS][eE]"
+              }
+            }
+          },
+          "named": false,
+          "value": "mustuse"
+        },
+        {
           "type": "SEQ",
           "members": [
             {

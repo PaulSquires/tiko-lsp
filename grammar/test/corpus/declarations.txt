@@ -222,13 +222,16 @@ partial = 6
   (number))
 
 ================================================================================
-Type header: nomove after the name or the base, extern "c" layout
+Type header: nomove after the name or the base, mustuse, extern "c" layout
 ================================================================================
 type WaitGroup nomove
     n as int32
 end type
 type Pinned extends Base nomove
     nomove as int32
+end type
+type Reply mustuse
+    mustuse as int32
 end type
 type curl_hstsentry extern "c"
     name as zstring ptr
@@ -245,6 +248,11 @@ end type
   (type_definition
     name: (identifier)
     base: (identifier)
+    (identifier)
+    (type_annotation
+      (identifier)))
+  (type_definition
+    name: (identifier)
     (identifier)
     (type_annotation
       (identifier)))

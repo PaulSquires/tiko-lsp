@@ -7063,6 +7063,10 @@
     "named": false
   },
   {
+    "type": "mustuse",
+    "named": false
+  },
+  {
     "type": "namespace",
     "named": false
   },

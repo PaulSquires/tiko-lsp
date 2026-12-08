@@ -41,7 +41,7 @@
   "select" "case" "is" "match"
   "for" "next" "while" "wend" "do" "loop" "until"
   "exit" "continue" "end"
-  "as" "of" "extends" "field" "nomove" "explicit" "once"
+  "as" "of" "extends" "field" "nomove" "mustuse" "explicit" "once"
   "channel" "link"
   "class" "interface" "inherits" "implements" "partial" "derive"
 ] @keyword
@@ -174,6 +174,11 @@
 ; keyword only directly before `sub` or `function` -- `dim as int32 delegate` is still a name.
 (_ (identifier) @keyword . ["sub" "function"]
   (#match? @keyword "^(?i)delegate$"))
+
+; tiko-lang's `discard f( x )`, a call whose must-use result is dropped on purpose: a keyword
+; only directly before a name -- `discard = 3` and `x = discard( 1 )` are still names.
+(_ (identifier) @keyword . (identifier)
+  (#match? @keyword "^(?i)discard$"))
 
 ; tiko-lang's predeclared constant, `const nullptr as any ptr = 0`. Not a
 ; keyword -- a program may declare its own, which the grammar cannot see --

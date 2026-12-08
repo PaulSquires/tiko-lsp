@@ -527,6 +527,9 @@ module.exports = grammar({
       // relocated, after the name or after the base. Contextual, as in the
       // compiler -- `nomove` is an identifier everywhere else.
       kw('nomove'),
+      // tiko-lang's `type Reply mustuse`: a value of the type that a call returns
+      // must be used or written `discard f( )` (TKO1151). Contextual, as `nomove` is.
+      kw('mustuse'),
       // `type curl_hstsentry extern "c"`: C layout for the type.
       seq(kw('extern'), field('layout', $.string)),
       seq(kw('field'), '=', $.number),

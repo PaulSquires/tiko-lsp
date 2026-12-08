@@ -368,6 +368,21 @@ private sub TestDelegate( )
     AssertTrue( TypeAt( 2, 0 ) <> SEMTYPE_KEYWORD, "nor delegate = ..." )
 end sub
 
+private sub TestDiscard( )
+    TestGroup( "tiko-lang's discard, a contextual keyword" )
+
+    Analyse( "dim as long discard = 3" & LF & _                  '' line 0
+             "discard Flush( 1 )" & LF & _                      '' line 1
+             "discard = discard + 1" & LF & _                   '' line 2
+             "if discard then discard Flush( 2 )" & LF )        '' line 3
+
+    AssertEqInt( TypeAt( 1, 0 ), SEMTYPE_KEYWORD, "discard before a call is a keyword" )
+    AssertEqInt( TypeAt( 3, 16 ), SEMTYPE_KEYWORD, "and after then" )
+    AssertTrue( TypeAt( 0, 12 ) <> SEMTYPE_KEYWORD, "a variable called discard is not" )
+    AssertTrue( TypeAt( 2, 0 ) <> SEMTYPE_KEYWORD, "nor discard = ..." )
+    AssertTrue( TypeAt( 3, 3 ) <> SEMTYPE_KEYWORD, "nor if discard" )
+end sub
+
 private sub TestDerive( )
     TestGroup( "tiko-lang's derive, a contextual keyword (RFC 0019)" )
 
@@ -421,6 +436,7 @@ TestBuiltinConstants( )
 TestPropertySections( )
 TestMatch( )
 TestDelegate( )
+TestDiscard( )
 TestDerive( )
 TestDeriveFields( )
 
