@@ -134,6 +134,15 @@ private function LineHasArrow_( byref text_ as string, byref tokens as TokenArra
     return false
 end function
 
+'' tiko-lang's delegate type, `as delegate function( ... )`: `delegate` is a keyword only
+'' directly before `sub` or `function` -- `dim as int32 delegate` stays a name.
+private function IsDelegateKeyword( byref text_ as string, byref tokens as TokenArray, byval i as long ) as boolean
+    if( lcase( TokenText( text_, tokens[i] ) ) <> "delegate" ) then return false
+    if( i + 1 >= tokens.Count( ) ) then return false
+    if( tokens[i + 1].Kind <> TK_KEYWORD ) then return false
+    return tokens[i + 1].Kw = KW_SUB orelse tokens[i + 1].Kw = KW_FUNCTION
+end function
+
 private function IsMatchKeyword( byref text_ as string, byref tokens as TokenArray, byval i as long ) as boolean
     dim as string w = lcase( TokenText( text_, tokens[i] ) )
     if( w <> "match" andalso w <> "starts" ) then return false
@@ -249,6 +258,7 @@ sub ComputeSemanticTokens( byref text_ as string, byref idx as LineIndex, _
                 '' place the `declaration` modifier is honest.
                 dim as long packed = 0
                 if( IsSetSection( text_, xt, i ) orelse IsMatchKeyword( text_, xt, i ) orelse _
+                    IsDelegateKeyword( text_, xt, i ) orelse _
                     IsDeriveKeyword( text_, xt, symbols, i ) ) then
                     packed = SEMTYPE_KEYWORD * 16
                 elseif( declAt.TryGet( tok.Start_, packed ) = false ) then

@@ -356,6 +356,18 @@ private sub TestMatch( )
     AssertTrue( TypeAt( 7, 8 ) <> SEMTYPE_KEYWORD, "nor ... = match + 1" )
 end sub
 
+private sub TestDelegate( )
+    TestGroup( "tiko-lang's delegate, a contextual keyword" )
+
+    Analyse( "dim as long delegate = 3" & LF & _                          '' line 0
+             "dim as delegate function( byval x as long ) as long f" & LF & _  '' line 1
+             "delegate = delegate + 1" & LF )                             '' line 2
+
+    AssertEqInt( TypeAt( 1, 7 ), SEMTYPE_KEYWORD, "delegate before function is a keyword" )
+    AssertTrue( TypeAt( 0, 12 ) <> SEMTYPE_KEYWORD, "a variable called delegate is not" )
+    AssertTrue( TypeAt( 2, 0 ) <> SEMTYPE_KEYWORD, "nor delegate = ..." )
+end sub
+
 private sub TestDerive( )
     TestGroup( "tiko-lang's derive, a contextual keyword (RFC 0019)" )
 
@@ -408,6 +420,7 @@ TestFixedWidthTypes( )
 TestBuiltinConstants( )
 TestPropertySections( )
 TestMatch( )
+TestDelegate( )
 TestDerive( )
 TestDeriveFields( )
 

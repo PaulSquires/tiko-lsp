@@ -170,6 +170,11 @@
   (#match? @type.builtin "^(?i)span$")
   (#match? @_of "^(?i)of$"))
 
+; tiko-lang's delegate type, `as delegate function( ... )` and `as delegate sub( ... )`: a
+; keyword only directly before `sub` or `function` -- `dim as int32 delegate` is still a name.
+(_ (identifier) @keyword . ["sub" "function"]
+  (#match? @keyword "^(?i)delegate$"))
+
 ; tiko-lang's predeclared constant, `const nullptr as any ptr = 0`. Not a
 ; keyword -- a program may declare its own, which the grammar cannot see --
 ; so it is matched here as the fixed-width type names above are.
