@@ -2,6 +2,19 @@
 
 The extension's version is the version of the tiko-lsp server it includes.
 
+## 0.2.1
+
+- **`delegate`** (tiko 0.2.1): `as delegate function( ... )` and `delegate sub` colour
+  `delegate` as a keyword, in the server's semantic tokens and the tree-sitter highlights. It
+  is a keyword only directly before `sub` or `function`; a variable called `delegate` stays a
+  name.
+- **`discard`** (tiko 0.2.1): `discard f( x )`, a call whose must-use result is dropped on
+  purpose, colours `discard` as a keyword when it starts a statement and is followed by a
+  name -- `discard = 3`, `discard( 1 )` and `x.discard` stay names. Completion offers it as a
+  keyword.
+- **`mustuse`** (tiko 0.2.1): the tree-sitter grammar parses `type Reply mustuse` and
+  highlights `mustuse` as a keyword on a type's header line.
+
 ## 0.2.0
 
 - **`project.toml`** (tiko 0.2.0): a package's manifest may be named `project.toml` as well
