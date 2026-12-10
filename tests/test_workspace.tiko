@@ -1446,7 +1446,11 @@ scope
 #endif
     dim as string base_ = g_Root & NativePath( "\bin\tc-fixture" )
     '' From nothing: a folder an earlier run left behind would be found first.
-    if( fs.IsDir( base_ ) ) then fs.RemoveDirAll( base_ )
+    '' Its Result is checked, not dropped: tiko 0.2.1 warns on a dropped one (TKO1151), and
+    '' 'discard' is unknown to an older tiko.
+    if( fs.IsDir( base_ ) andalso (fs.RemoveDirAll( base_ ).IsOk( ) = false) ) then
+        AssertTrue( false, "tc-fixture: the folder an earlier run left is removed" )
+    end if
 
     '' A root with the compiler at its top (the Windows archive) ...
     dim as string flat = base_ & NativePath( "\flat\tiko-lang" )
