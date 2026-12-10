@@ -14,6 +14,10 @@ The extension's version is the version of the tiko-lsp server it includes.
   keyword.
 - **`mustuse`** (tiko 0.2.1): the tree-sitter grammar parses `type Reply mustuse` and
   highlights `mustuse` as a keyword on a type's header line.
+- **Sum types** (tiko 0.2.1): the tree-sitter grammar parses an `enum` whose members carry
+  fields -- `Rect( w as float64, h as float64 )`, several on one line (`A, B( n as int32 )`),
+  a generic `enum Optional( of T )` and `declare` lines in its body. Variants highlight as
+  enum members, their fields as members.
 
 ## 0.2.0
 

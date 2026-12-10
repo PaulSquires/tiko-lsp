@@ -1599,7 +1599,15 @@
       "required": false,
       "types": [
         {
+          "type": "declare_statement",
+          "named": true
+        },
+        {
           "type": "enum_member",
+          "named": true
+        },
+        {
+          "type": "generic_parameters",
           "named": true
         },
         {
@@ -1710,6 +1718,10 @@
         },
         {
           "type": "type_literal",
+          "named": true
+        },
+        {
+          "type": "variant_fields",
           "named": true
         }
       ]
@@ -6290,6 +6302,79 @@
         },
         {
           "type": "with_block",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "variant_field",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "*",
+            "named": false
+          },
+          {
+            "type": ".",
+            "named": false
+          },
+          {
+            "type": "as",
+            "named": false
+          },
+          {
+            "type": "const",
+            "named": false
+          },
+          {
+            "type": "function",
+            "named": false
+          },
+          {
+            "type": "generic_parameters",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "parameter_list",
+            "named": true
+          },
+          {
+            "type": "sub",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "variant_fields",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "variant_field",
           "named": true
         }
       ]

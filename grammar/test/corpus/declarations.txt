@@ -129,6 +129,49 @@ type Handle as any ptr
     type: (identifier)))
 
 ================================================================================
+A sum type: a generic enum whose members carry fields, and a declare
+================================================================================
+
+public enum Optional( of T ) explicit
+    None, Some( value as T )
+    Pair( a as int32, b as zstring ptr )
+    declare const function HasValue( ) as boolean
+end enum
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (enum_definition
+    (modifier)
+    name: (identifier)
+    (generic_parameters
+      (identifier))
+    (enum_member
+      name: (identifier))
+    (enum_member
+      name: (identifier)
+      (variant_fields
+        (variant_field
+          name: (identifier)
+          type: (identifier))))
+    (enum_member
+      name: (identifier)
+      (variant_fields
+        (variant_field
+          name: (identifier)
+          type: (identifier))
+        (variant_field
+          name: (identifier)
+          type: (identifier)
+          type: (identifier))))
+    (declare_statement
+      (modifier)
+      name: (qualified_name
+        (identifier))
+      (parameter_list)
+      return_type: (identifier))))
+
+================================================================================
 A namespace holding an extern block
 ================================================================================
 

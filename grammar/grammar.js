@@ -609,19 +609,34 @@ module.exports = grammar({
       repeat($.modifier),
       kw('enum'),
       optional(field('name', $.identifier)),
+      // tiko-lang's generic sum type, `enum Optional( of T )`.
+      optional($.generic_parameters),
       // `enum Small as uint8` -- the underlying type (tiko accepts it).
       optional(seq(kw('as'), field('type', $._type))),
       optional(kw('explicit')),
       $._line_end,
-      repeat(choice($._terminator, $.preproc, $.enum_member, $._simple_statement)),
+      // A sum type declares member procedures as a type does:
+      // `declare const function HasValue( ) as boolean`.
+      repeat(choice($._terminator, $.preproc, $.enum_member, $.declare_statement, $._simple_statement)),
       endkw('enum'),
     ),
 
-    enum_member: $ => seq(
+    // `A = 1,` -- and tiko-lang's sum-type variant, `Rect( w as float64, h as float64 )`.
+    // Several on one line, `A, B( n as int32 )`: a comma ends a member there as the
+    // line end does.
+    enum_member: $ => prec.right(seq(
       field('name', $.identifier),
-      optional(seq('=', $._atoms)),
-      optional(','),
-      $._line_end,
+      optional(choice(seq('=', $._atoms), $.variant_fields)),
+      choice(seq(',', optional($._line_end)), $._line_end),
+    )),
+
+    // A variant's fields: `( name as Type, ... )` -- no byval/byref, never empty.
+    variant_fields: $ => seq('(', commaSep1($.variant_field), ')'),
+
+    variant_field: $ => seq(
+      field('name', $.identifier),
+      kw('as'),
+      field('type', $._type),
     ),
 
     // `type Handle as any ptr` -- a typedef, and not a block.

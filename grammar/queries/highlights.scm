@@ -135,6 +135,7 @@
 (generic_parameters (identifier) @type.parameter)
 
 (enum_member name: (identifier) @constant)
+(variant_field name: (identifier) @variable.member)
 (keyword_field name: (identifier) @variable.member)
 (parameter name: (identifier) @variable.parameter)
 (label name: (identifier) @label)
