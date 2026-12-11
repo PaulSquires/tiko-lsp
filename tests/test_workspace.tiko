@@ -1527,4 +1527,35 @@ scope
     setenviron g_homeEnv
 end scope
 
+'' ----------------------------------------------------------------------------
+'' FETCHED PACKAGES (tiko-lang PACKAGES-0.2.1 §5.3): tests/fixtures/pkglock/app takes csv from an
+'' index, greet by url and scratch by git; its tiko.lock pins them, and pkglock/store stands in
+'' for the package store (TIKO_PKGSTORE). With no compiler asked, each import is found in the
+'' store directory the lock names: <owner>/<name>/<version>, _url/<tree hex>, _git/<path>/<rev>.
+TestGroup( "fetched packages (tiko.lock)" )
+dim shared as string g_storeEnv
+scope
+    dim as string fx = g_Root & NativePath( "\tests\fixtures\pkglock" )
+    g_storeEnv = "TIKO_PKGSTORE=" & fx & NativePath( "\store" )
+    setenviron g_storeEnv
+    ClearMetadata( )
+    dim as string mainFile = fx & NativePath( "\app\main.tiko" )
+    dim roots as PathArray
+    dim as string imps(2) = { "csv/row", "greet/hello", "scratch/stuff" }
+    dim as string wants(2) = { "\store\paulsquires\csv\1.2.0\row", "\store\_url\5c07f5722cd9a3de\hello", _
+                               "\store\_git\example.com\x\scratch\2903c43750015f65e59c621dce589fed2141b44f\stuff" }
+    for k as long = 0 to 2
+        dim cands as PathArray
+        ModuleCandidates( mainFile, imps(k), roots, cands )
+        dim as string want = lcase( NormalizePath( fx & NativePath( wants(k) ) ) )
+        dim as boolean saw = false
+        for i as long = 0 to cands.Count( ) - 1
+            if( lcase( cands[i] ) = want ) then saw = true
+        next
+        AssertTrue( saw andalso fs.IsDir( want ), "'" & imps(k) & "' is found in the store, where tiko.lock puts it" )
+    next
+    g_storeEnv = "TIKO_PKGSTORE="
+    setenviron g_storeEnv
+end scope
+
 end TestSummary( "workspace" )

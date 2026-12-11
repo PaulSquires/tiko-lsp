@@ -30,8 +30,111 @@ private function JoinNative( byref base_ as string, byref rel as string ) as str
 #endif
 end function
 
+'' A lock record's value for key, "" when it has none.
+private function LockField_( byref rec as string, byref key as string ) as string
+    dim as long at = instr( rec, chr(1) & key & "=" )
+    if( at = 0 ) then return ""
+    at += len(key) + 2
+    return mid( rec, at, instr( at, rec, chr(1) ) - at )
+end function
+
+'' THE PACKAGE STORE, as tiko-lang's driver/pkgstore.tiko StoreRoot has it: TIKO_PKGSTORE, else
+'' the user's cache -- %LOCALAPPDATA%\tiko\pkg on Windows, $XDG_CACHE_HOME/tiko/pkg or
+'' ~/.cache/tiko/pkg elsewhere. "" when none is named.
+private function StoreRoot_( ) as string
+    dim as string r = environ( "TIKO_PKGSTORE" )
+    if( len(r) > 0 ) then return r
+#ifdef __FB_WIN32__
+    r = environ( "LOCALAPPDATA" )
+    if( len(r) = 0 ) then return ""
+    return r & "\tiko\pkg"
+#else
+    r = environ( "XDG_CACHE_HOME" )
+    if( len(r) = 0 ) then
+        dim as string home = environ( "HOME" )
+        if( len(home) = 0 ) then return ""
+        r = home & "/.cache"
+    end if
+    return r & "/tiko/pkg"
+#endif
+end function
+
+'' 'git:host/a/b' -> 'host/a/b', each character outside [a-z0-9._-/] an underscore (the
+'' compiler's IdPath_).
+private function GitIdPath_( byref id as string ) as string
+    dim as string s = lcase( mid( id, 5 ) )
+    for i as long = 0 to len(s) - 1
+        dim as ubyte c = s[i]
+        if( ((c >= 97 andalso c <= 122) orelse (c >= 48 andalso c <= 57) orelse c = 46 orelse c = 45 _
+             orelse c = 95 orelse c = 47) = false ) then s[i] = 95
+    next
+    return s
+end function
+
+'' TIKO.LOCK BESIDE THE MANIFEST (tiko-lang PACKAGES-0.2.1 §5.3): each [[root]] whose 'from'
+'' is this package maps a local name to a package id, and that id's [[package]] to its
+'' directory in the store -- <owner>/<name>/<version> from an index, _url/<tree hex>,
+'' _git/<host/path>/<rev>. Only a package already fetched is a candidate: this never fetches.
+private sub ReadLock_( byref dir_ as string, byref name_ as string, _
+                       byref depNames as PathArray, byref depPaths as PathArray )
+    dim as string text_
+    if( ReadSourceFile( JoinNative( dir_, "tiko.lock" ), text_ ) = false ) then exit sub
+    dim as string root = StoreRoot_( )
+    if( len(root) = 0 ) then exit sub
+
+    '' Records, one per [[...]]: "root" or "package", then key=value lines, chr(1)-separated.
+    dim recs as PathArray
+    dim as string cur = ""
+    dim as long p = 1
+    while( p <= len(text_) )
+        dim as long e = instr( p, text_, chr(10) )
+        if( e = 0 ) then e = len(text_) + 1
+        dim as string ln = trim( mid( text_, p, e - p ), any chr(13) & chr(9) & " " )
+        p = e + 1
+        if( left( ln, 2 ) = "[[" ) then
+            if( len(cur) > 0 ) then recs.Push( cur )
+            cur = lcase( trim( mid( ln, 3, instr( ln, "]]" ) - 3 ) ) ) & chr(1)
+            continue while
+        end if
+        if( len(cur) = 0 ) then continue while
+        dim as long eq = instr( ln, "=" )
+        if( eq = 0 ) then continue while
+        dim as string v = trim( mid( ln, eq + 1 ) )
+        if( left( v, 1 ) = chr(34) andalso right( v, 1 ) = chr(34) ) then v = mid( v, 2, len(v) - 2 )
+        cur &= trim( left( ln, eq - 1 ) ) & "=" & v & chr(1)
+    wend
+    if( len(cur) > 0 ) then recs.Push( cur )
+
+    for i as long = 0 to recs.Count( ) - 1
+        dim as string r = recs[i]
+        if( left( r, 5 ) <> "root" & chr(1) ) then continue for
+        if( lcase( LockField_( r, "from" ) ) <> name_ ) then continue for
+        dim as string lname = lcase( LockField_( r, "name" ) ), id = LockField_( r, "id" )
+        for j as long = 0 to recs.Count( ) - 1
+            dim as string q = recs[j]
+            if( left( q, 8 ) <> "package" & chr(1) orelse LockField_( q, "id" ) <> id ) then continue for
+            dim as string kind = LockField_( q, "kind" ), d = ""
+            select case kind
+            case "index"
+                d = root & "/" & id & "/" & LockField_( q, "version" )
+            case "url"
+                dim as string t = LockField_( q, "tree" )
+                d = root & "/_url/" & mid( t, instr( t, ":" ) + 1 )
+            case "git"
+                d = root & "/_git/" & GitIdPath_( id ) & "/" & LockField_( q, "rev" )
+            end select
+            if( len(d) > 0 ) then
+                depNames.Push( lname )
+                depPaths.Push( JoinNative( d, "" ) )
+            end if
+            exit for
+        next
+    next
+end sub
+
 '' THE MANIFEST, as much of it as resolution reads: [package] name, and the path of each
-'' [dependencies] entry. The TOML subset tiko-lang accepts (its RFC-0007 section 2) is read
+'' [dependencies] entry -- and, from tiko.lock beside it, the store directory of each fetched
+'' one (ReadLock_ above). The TOML subset tiko-lang accepts (its RFC-0007 section 2) is read
 '' line by line; anything this does not understand is passed over -- the compiler says
 '' what is wrong with a manifest, and this only has to find modules.
 private sub ReadManifest( byref dir_ as string, byref name_ as string, _
@@ -88,6 +191,7 @@ private sub ReadManifest( byref dir_ as string, byref name_ as string, _
             end if
         end if
     wend
+    ReadLock_( dir_, name_, depNames, depPaths )
 end sub
 
 '' A PACKAGE'S MANIFEST is project.toml or tiko.toml: one format under two names, as tiko-lang

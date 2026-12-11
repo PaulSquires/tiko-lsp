@@ -1,0 +1,4 @@
+#module "hello"
+public function Greeting( ) as string
+    return "hi"
+end function

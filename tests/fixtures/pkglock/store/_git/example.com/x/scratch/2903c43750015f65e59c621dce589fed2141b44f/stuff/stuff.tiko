@@ -1,0 +1,4 @@
+#module "stuff"
+public function Answer( ) as int32
+    return 42
+end function

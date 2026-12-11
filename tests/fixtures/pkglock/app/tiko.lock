@@ -1,0 +1,46 @@
+# Written by tiko: the index, url and git dependencies of this package, pinned.
+# Commit it with the manifest.
+version = 1
+
+[[root]]
+from = "app"
+name = "csv"
+spec = "pkg+paulsquires/csv@1.2"
+id = "paulsquires/csv"
+
+[[root]]
+from = "app"
+name = "greet"
+spec = "url+https://example.com/greet-1.0.0.tar.gz#sha256-tree1:5c07f5722cd9a3de"
+id = "url:5c07f5722cd9"
+
+[[root]]
+from = "app"
+name = "scratch"
+spec = "git+https://example.com/x/scratch#tag=v0.1.0"
+id = "git:example.com/x/scratch"
+
+[[package]]
+id = "git:example.com/x/scratch"
+kind = "git"
+source = "https://example.com/x/scratch"
+tag = "v0.1.0"
+rev = "2903c43750015f65e59c621dce589fed2141b44f"
+tree = "sha256-tree1:de57ba6fef62b628"
+deps = []
+
+[[package]]
+id = "paulsquires/csv"
+kind = "index"
+index = "https://index.tiko-lang.net/"
+version = "1.2.0"
+source = "archives/paulsquires-csv-1.2.0.tar.gz"
+tree = "sha256-tree1:2077f4b5eba6af08"
+deps = []
+
+[[package]]
+id = "url:5c07f5722cd9"
+kind = "url"
+source = "https://example.com/greet-1.0.0.tar.gz"
+tree = "sha256-tree1:5c07f5722cd9a3de"
+deps = []
