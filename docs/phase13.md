@@ -75,7 +75,10 @@ From `didOpen` to publish takes 0.5–1.1 s, including the 300 ms debounce. Full
 - `textDocument/documentHighlight` (never implemented). It would sit on `ResolveOccurrences`.
 - A cache of imported module interfaces. Every scan re-reads them, about 0.6 s with large std
   imports.
-- On Windows the archive brings in system DLLs (`secur32`, `crypt32`, `ncrypt`, `iphlpapi`,
-  `ws2_32`, `user32`). Every compiled unit references the init of std/http, std/net and std/tls,
-  which part of the driver imports. `release/build-windows.sh`'s gate allows only `kernel32` and
-  `ucrtbase`, so either the gate or the archive has to change before a release.
+- On Windows the archive brings in inbox system DLLs (`secur32`, `crypt32`, `ncrypt`,
+  `iphlpapi`, `ws2_32`, `user32`). Every compiled unit references the init of std/http,
+  std/net and std/tls, which part of the driver imports. The author widened
+  `release/build-windows.sh`'s import gate to allow them (2026-12-12), rather than building
+  the archive without the package client.
+  The exe also exports the archive's six `TIKOPARSER_*` entry points, which keep the dllexport
+  they have in `parser.dll`. The export gate allows those six and nothing else.

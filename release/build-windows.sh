@@ -7,9 +7,11 @@
 #    1. the server AND the whole suite (build/_run_tests.bat); JSON is the
 #       toolchain's vendor/cJSON, linked statically
 #    2. gates on bin/tiko-lsp.exe -- each one stops the release:
-#         - it imports KERNEL32.dll and ucrtbase.dll and NOTHING else
-#           (no cJSON.dll, no second C runtime);
-#         - it has no export table (cJSON's static archive hides its symbols);
+#         - it imports KERNEL32.dll and ucrtbase.dll, and beyond them only the
+#           inbox Windows DLLs tiko's linked-in front end needs (crypt32, iphlpapi,
+#           ncrypt, secur32, user32, ws2_32) -- no cJSON.dll, no second C runtime;
+#         - it exports nothing but the parser library's TIKOPARSER_* entry points
+#           (cJSON's static archive hides its symbols);
 #    3. release/smoke.py: --version and one LSP session show this version
 #    4. release/pack.py: the zip, with LICENSE and THIRD-PARTY-NOTICES.txt
 #
@@ -53,15 +55,35 @@ fi
 
 echo "== [2/4] gates"
 IMPORTS=$("$OBJDUMP" -p "$EXE" | sed -n 's/.*DLL Name: *//p' | tr -d '\r' | tr 'A-Z' 'a-z' | sort | tr '\n' ' ')
-if [ "$IMPORTS" != "kernel32.dll ucrtbase.dll " ]; then
-    echo "GATE: tiko-lsp.exe imports [$IMPORTS], expected [kernel32.dll ucrtbase.dll]" >&2
-    exit 1
-fi
-if "$OBJDUMP" -p "$EXE" | grep -q "^Export Table:"; then
-    echo "GATE: tiko-lsp.exe has an export table -- a dllexport reached the link" >&2
-    exit 1
-fi
-echo "   imports: $IMPORTS; no exports"
+# kernel32 and ucrtbase are required. The rest ship with every Windows: the parser archive
+# (phase 13) references std/http, std/net and std/tls through every unit's module init, so
+# SSPI, the certificate store, CNG, IP helper and Winsock come with it. The author widened
+# the gate for them on 2026-12-12.
+REQUIRED_IMPORTS="kernel32.dll ucrtbase.dll"
+ALLOWED_IMPORTS="$REQUIRED_IMPORTS crypt32.dll iphlpapi.dll ncrypt.dll secur32.dll user32.dll ws2_32.dll"
+for dll in $REQUIRED_IMPORTS; do
+    case " $IMPORTS " in
+        *" $dll "*) ;;
+        *) echo "GATE: tiko-lsp.exe imports [$IMPORTS], missing $dll" >&2; exit 1 ;;
+    esac
+done
+for dll in $IMPORTS; do
+    case " $ALLOWED_IMPORTS " in
+        *" $dll "*) ;;
+        *) echo "GATE: tiko-lsp.exe imports $dll, not on the allowed list [$ALLOWED_IMPORTS]" >&2; exit 1 ;;
+    esac
+done
+# The only exports allowed are the parser library's own entry points: the archive is built from
+# the same sources as parser.dll, so TIKOPARSER_* keep their dllexport. Anything else -- a cJSON
+# symbol, say -- is a dllexport that reached the link by mistake.
+EXPORTS=$("$OBJDUMP" -p "$EXE" | sed -n '/^Export Table:/,/^$/p' | awk '$1 ~ /^[0-9]+$/ && NF >= 3 { print $3 }' | tr -d '\r' | sort | tr '\n' ' ')
+for sym in $EXPORTS; do
+    case "$sym" in
+        TIKOPARSER_*) ;;
+        *) echo "GATE: tiko-lsp.exe exports $sym -- a dllexport reached the link" >&2; exit 1 ;;
+    esac
+done
+echo "   imports: $IMPORTS; exports: ${EXPORTS:-none}"
 
 echo "== [3/4] smoke"
 python release/smoke.py "$EXE" "$VERSION"
