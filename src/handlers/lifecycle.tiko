@@ -11,6 +11,8 @@
 #include once "../workspace/modules.ti"
 #include once "../workspace/metadata.ti"
 #include once "../utils/logging.ti"
+#include once "../analysis/compilerdiag.ti"
+#include once "../analysis/frontend.ti"
 
 '' ----------------------------------------------------------------------------
 ''  initialize (request)
@@ -101,6 +103,16 @@ private function OnInitialize( byref srv as Server, _
     '' `initializationOptions.compilerPath`: read here, used below.
     dim as JsonValue initOpts = params.Member( "initializationOptions" )
     dim as string comp = initOpts.Member( "compilerPath" ).AsString( "" )
+
+    '' `initializationOptions.compilerDiagnostics`: false turns off the linked-in front
+    '' end's diagnostics (analysis/compilerdiag) and leaves the structural ones.
+    CompilerDiagSetEnabled( initOpts.Member( "compilerDiagnostics" ).AsBoolean( true ) )
+    if( FrontEndAvailable( ) ) then
+        LogInfo( "tiko's front end is linked in (contract " & FrontEndVersion( ) & ")" )
+    else
+        LogWarn( "the front end linked in is contract " & FrontEndVersion( ) & _
+                 ", this server reads 6 -- structural diagnostics only" )
+    end if
 
     '' `initializationOptions.toolchainPath`: THE TOOLCHAIN AS ONE FOLDER -- the `tiko-lang`
     '' a user unpacked (or its bin, or its compiler). It fills whichever of includePaths,

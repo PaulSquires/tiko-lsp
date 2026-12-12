@@ -126,8 +126,12 @@ tiko-lsp-macos-arm64.tar.gz     tiko-lsp (mode 0755, stripped, signed)   LICENSE
 
 ### Gates (each one stops the build)
 
-- Windows: `llvm-objdump -p` shows imports of exactly `kernel32.dll` and `ucrtbase.dll`,
-  and **no export table**. The suite runs linked statically, all of it, and must print
+- Windows: `llvm-objdump -p` shows `kernel32.dll` and `ucrtbase.dll`, and beyond them only
+  inbox Windows DLLs from an allowed list (`crypt32`, `iphlpapi`, `ncrypt`, `secur32`,
+  `user32`, `ws2_32`), and **no export but the parser library's six `TIKOPARSER_*`**. Before phase 13 the list was exactly
+  `kernel32` + `ucrtbase`. The author widened it on 2026-12-12 for the linked-in front end,
+  whose module inits reach std/http, std/net and std/tls, and whose entry points keep the
+  dllexport they have in `parser.dll` ([phase13.md](phase13.md)). The suite runs linked statically, all of it, and must print
   `ALL SUITES PASSED`.
 - Linux: the newest `GLIBC_*` symbol version is ≤ `$TIKO_LSP_GLIBC_MAX` (default 2.35);
   every `NEEDED` library is on an allowed list (`libc`, `libm`, `libdl`, `libpthread`,

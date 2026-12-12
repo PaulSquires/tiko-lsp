@@ -17,6 +17,7 @@
 #    4. release/pack.py: the tarball, into dist/
 #
 #    TIKO_LSP_TIKO        tiko   (default <tree>/../tiko-lang/toolchains/tiko-macos/bin/tiko)
+#    TIKO_LSP_PARSER      tiko's front end (default <tree>/../tiko-lang/bin/parser_macos_arm64.a, from package.sh)
 #    TIKO_LSP_MACOS_MIN   newest minimum macOS allowed (default 13.0)
 # ============================================================================
 set -euo pipefail
@@ -41,6 +42,9 @@ echo "== tiko-lsp $VERSION -- macOS arm64 release build on macOS $(sw_vers -prod
 # build against something no user has.
 unset TIKO_INCLUDE TIKO_LIBPATH TIKO_PKG
 export TIKO_LSP_TIKO=$TIKO
+# tiko's front end, linked in: the archive package.sh built with this toolchain's compiler.
+export TIKO_LSP_PARSER=${TIKO_LSP_PARSER:-"$ROOT/../tiko-lang/bin/parser_macos_arm64.a"}
+[ -f "$TIKO_LSP_PARSER" ] || { echo "parser archive not found: $TIKO_LSP_PARSER -- set TIKO_LSP_PARSER" >&2; exit 1; }
 
 echo "== [1/4] server + suite (log: obj/release-macos-suite.log)"
 mkdir -p "$ROOT/obj"

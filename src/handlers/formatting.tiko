@@ -9,12 +9,115 @@
 ''  structural problem the indentation is unknown, and an editor that formats
 ''  on save must not get an error dialog for it: it gets no edits, the file is
 ''  saved unchanged, and the reason goes to the log.
+''
+''  THE ENGINE IS `tiko fmt` when tiko's front end is linked in (frontend.ti:
+''  TIKOPARSER_FORMAT), so the editor and the command line agree byte for byte;
+''  the re-indenter in analysis/format is the fallback when it is not. A range
+''  request formats the whole text and keeps the edits inside the range -- or,
+''  when the formatter changed the number of lines, uses the re-indenter.
 '' ############################################################################
 
 #import "std/containers"
 #include once "formatting.ti"
 #include once "../analysis/format.ti"
 #include once "../utils/logging.ti"
+#include once "../analysis/frontend.ti"
+
+type LineList_ as containers.Array( of string )
+
+private sub SplitLines_( byref t as string, byref out_ as LineList_ )
+    out_.Clear( )
+    dim as long st = 1
+    do
+        dim as long nl = instr( st, t, !"\n" )
+        dim as string ln = iif( nl = 0, mid( t, st ), mid( t, st, nl - st ) )
+        if( right( ln, 1 ) = !"\r" ) then ln = left( ln, len( ln ) - 1 )
+        out_.Push( ln )
+        if( nl = 0 ) then exit do
+        st = nl + 1
+    loop
+end sub
+
+private function U16Len_( byref s as string ) as long
+    dim as long u = 0
+    for i as long = 0 to len( s ) - 1
+        dim as ubyte b = s[i]
+        if( (b and &hC0) = &h80 ) then continue for
+        u += iif( b >= &hF0, 2, 1 )
+    next
+    return u
+end function
+
+private sub PushEdit_( byref edits as TextEditArray, byval sl as long, byval sc as long, _
+                       byval el as long, byval ec as long, byref t as string )
+    dim as TextEditRec e
+    e.StartLine = sl : e.StartChar = sc
+    e.EndLine = el : e.EndChar = ec
+    e.NewText = t
+    edits.Push( e )
+end sub
+
+'' The edits that turn oldText into newText: a line each where the line count is the
+'' same, else one edit over the lines between the common head and tail. False when a
+'' range was asked for and the count changed: the caller falls back.
+private function DiffEdits_( byref oldText as string, byref newText as string, _
+                             byval firstLine as long, byval lastLine as long, _
+                             byref edits as TextEditArray ) as boolean
+    dim as LineList_ a, b
+    SplitLines_( oldText, a )
+    SplitLines_( newText, b )
+    dim as boolean ranged = (firstLine > 0) orelse (lastLine >= 0)
+    dim as string eol = iif( instr( oldText, !"\r\n" ) > 0, !"\r\n", !"\n" )
+    '' A final newline added and nothing else about the count: line edits, and the
+    '' newline as an insertion at the very end.
+    dim as boolean addFinal = (b.Count( ) = a.Count( ) + 1) andalso (b[b.Count( ) - 1] = "") andalso _
+                              (a[a.Count( ) - 1] <> "")
+    if( addFinal ) then b.Remove( b.Count( ) - 1 )
+    if( a.Count( ) = b.Count( ) ) then
+        for i as long = 0 to a.Count( ) - 1
+            if( a[i] = b[i] ) then continue for
+            if( ranged andalso ((i < firstLine) orelse (lastLine >= 0 andalso i > lastLine)) ) then continue for
+            PushEdit_( edits, i, 0, i, U16Len_( a[i] ), b[i] )
+        next
+        if( addFinal ) then
+            dim as long lastA = a.Count( ) - 1
+            if( (ranged = false) orelse (lastLine < 0) orelse (lastLine >= lastA) ) then
+                PushEdit_( edits, lastA, U16Len_( a[lastA] ), lastA, U16Len_( a[lastA] ), eol )
+            end if
+        end if
+        return true
+    end if
+    if( ranged ) then return false
+    dim as long n = iif( a.Count( ) < b.Count( ), a.Count( ), b.Count( ) )
+    dim as long p = 0
+    while( p < n andalso a[p] = b[p] )
+        p += 1
+    wend
+    dim as long sfx = 0
+    while( sfx < n - p andalso a[a.Count( ) - 1 - sfx] = b[b.Count( ) - 1 - sfx] )
+        sfx += 1
+    wend
+    dim as string t = ""
+    if( sfx > 0 ) then
+        for i as long = p to b.Count( ) - sfx - 1
+            t &= b[i] & eol
+        next
+        PushEdit_( edits, p, 0, a.Count( ) - sfx, 0, t )
+    else
+        for i as long = p to b.Count( ) - 1
+            t &= b[i]
+            if( i < b.Count( ) - 1 ) then t &= eol
+        next
+        dim as long lastA = a.Count( ) - 1
+        if( p > lastA ) then
+            '' Only lines added at the end: after the old last line.
+            PushEdit_( edits, lastA, U16Len_( a[lastA] ), lastA, U16Len_( a[lastA] ), eol & t )
+        else
+            PushEdit_( edits, p, 0, lastA, U16Len_( a[lastA] ), t )
+        end if
+    end if
+    return true
+end function
 
 '' Reads LSP's FormattingOptions, which carries the user's editor settings.
 private function ReadOptions( byref opts as JsonValue ) as FormatOptions
@@ -71,6 +174,27 @@ private function FormatLines( byref srv as Server, byref req as RpcMessage, _
     dim edits as TextEditArray
     dim as string reason
     dim as double started = timer( )
+
+    '' -- tiko fmt -------------------------------------------------------------
+    scope
+        dim as string outp, why
+        dim as long whyLine
+        dim as long rc = FrontEndFormat( doc->Text( ), opts.TabSize, opts.InsertSpaces = false, 1, _
+                                         outp, why, whyLine )
+        if( rc = 1 ) then
+            LogInfo( "formatting refused for " & uriText & ": " & why & _
+                     iif( whyLine > 0, " (line " & whyLine & ")", "" ) )
+            return rb.NewArray( )
+        end if
+        if( rc = 0 ) then
+            if( DiffEdits_( doc->Text( ), outp, firstLine, lastLine, edits ) ) then
+                LogDebug( "formatting (tiko fmt): " & edits.Count( ) & " edit(s), " & _
+                          int( (timer( ) - started) * 1000 ) & " ms" )
+                return BuildEdits( rb, edits )
+            end if
+            edits.Clear( )
+        end if
+    end scope
 
     if( ComputeFormatEdits( doc->Text( ), doc->Index( ), opts, firstLine, lastLine, edits, reason ) = false ) then
         LogInfo( "formatting refused for " & uriText & ": " & reason )

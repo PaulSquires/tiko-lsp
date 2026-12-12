@@ -1,0 +1,459 @@
+'' ############################################################################
+''  analysis/compilerdiag.tiko -- the compiler's diagnostics, as the user types
+''  (compilerdiag.ti)
+'' ############################################################################
+
+#import "std/containers"
+#include once "compilerdiag.ti"
+#include once "frontend.ti"
+#include once "../lsp/publish.ti"
+#include once "../workspace/workspace.ti"
+#include once "../workspace/modules.ti"
+#include once "../utils/logging.ti"
+#include once "../utils/uri.ti"
+
+'' The worker's stack: a scan runs the whole front end, whose recursion wants
+'' more than the C library's default thread stack off Windows (16 KiB on glibc).
+const CD_THREAD_STACK = 16 * 1024 * 1024
+const CD_DEBOUNCE_MS  = 300
+
+'' One diagnostic, already in LSP coordinates (0-based line, UTF-16 character).
+type CdItem
+    Line     as int32
+    Ch       as int32
+    EndLine  as int32
+    EndCh    as int32
+    Severity as int32
+    Code_    as string
+    Message  as string
+    IsCompiler as boolean
+    RelUri   as string        '' the first note, as relatedInformation; "" = none
+    RelLine  as int32
+    RelCh    as int32
+    RelMsg   as string
+end type
+type CdItems as containers.Array( of CdItem )
+
+type CdRequest
+    Uri        as string
+    Version    as longint
+    DocPath    as string
+    DocText    as string
+    Scan       as FeScanRequest
+    Structural as CdItems
+end type
+
+type CdLast
+    Uri   as string
+    Items as CdItems
+end type
+
+dim shared as any ptr g_cdMutex
+dim shared as any ptr g_cdCond
+dim shared as any ptr g_cdThread
+dim shared as boolean g_cdStop
+dim shared as boolean g_cdBusy
+dim shared as boolean g_cdOn = true
+dim shared as longint g_cdStamp
+dim shared as Server ptr g_cdServer
+dim shared as containers.Array( of CdRequest ) g_cdPending
+dim shared as containers.Array( of CdLast ) g_cdLast
+dim shared as containers.Map( of string, longint ) g_cdLatest
+
+private sub InitCompilerDiag constructor
+    g_cdMutex = mutexcreate( )
+    g_cdCond = condcreate( )
+end sub
+
+sub CompilerDiagSetEnabled( byval on_ as boolean )
+    g_cdOn = on_
+end sub
+
+function CompilerDiagEnabled( ) as boolean
+    return g_cdOn andalso FrontEndAvailable( )
+end function
+
+'' ---- helpers ------------------------------------------------------------------
+
+private function Ext_( byref path_ as string ) as string
+    dim as int32 dot = instrrev( path_, "." )
+    dim as int32 sl = iif( instrrev( path_, "/" ) > instrrev( path_, "\" ), instrrev( path_, "/" ), instrrev( path_, "\" ) )
+    if dot <= sl then return ""
+    return lcase( mid( path_, dot ) )
+end function
+
+private function IsRootFile_( byref path_ as string ) as boolean
+    dim as string e = Ext_( path_ )
+    return (e = ".tiko") orelse (e = ".bas")
+end function
+
+'' The byte length of the token that starts at byte offset `at`: an identifier or
+'' number, a string, or one character.
+private function TokenLen_( byref t as string, byval at as int32 ) as int32
+    dim as int32 n = len( t )
+    if (at < 0) orelse (at >= n) then return 1
+    dim as ubyte c = t[at]
+    if c = 34 then
+        dim as int32 e = at + 1
+        while (e < n) andalso (t[e] <> 34) andalso (t[e] <> 10)
+            e += 1
+        wend
+        return iif( e < n andalso t[e] = 34, e - at + 1, e - at )
+    end if
+    dim as int32 e = at
+    while e < n
+        dim as ubyte b = t[e]
+        if ((b >= asc( "a" )) andalso (b <= asc( "z" ))) orelse ((b >= asc( "A" )) andalso (b <= asc( "Z" ))) orelse _
+           ((b >= asc( "0" )) andalso (b <= asc( "9" ))) orelse (b = asc( "_" )) orelse (b >= &h80) then
+            e += 1
+        else
+            exit while
+        end if
+    wend
+    return iif( e > at, e - at, 1 )
+end function
+
+'' A compiler diagnostic in `text_` (the file it lands in) as an LSP item.
+private function ItemOf_( byref d as FeDiag, byref text_ as string ) as CdItem
+    dim as CdItem it
+    it.IsCompiler = true
+    it.Severity = d.Severity
+    it.Code_ = d.Code_
+    it.Message = d.Message
+    if d.Line <= 0 then
+        it.Line = 0 : it.Ch = 0 : it.EndLine = 0 : it.EndCh = 1
+    elseif d.Col <= 0 then
+        '' No column: the whole line.
+        it.Line = d.Line - 1 : it.Ch = 0
+        it.EndLine = d.Line - 1
+        it.EndCh = FeUtf16Col( text_, d.Line, &h7FFFFFFF )
+        if it.EndCh = 0 then it.EndCh = 1
+    else
+        it.Line = d.Line - 1
+        it.Ch = FeUtf16Col( text_, d.Line, d.Col )
+        dim as int32 el = iif( d.EndLine > 0, d.EndLine, d.Line )
+        dim as int32 ec = iif( d.EndCol > 0, d.EndCol, d.Col )
+        dim as int32 at = FeOffsetOf( text_, el, ec )
+        it.EndLine = el - 1
+        it.EndCh = FeUtf16Col( text_, el, ec + TokenLen_( text_, at ) )
+        if (it.EndLine = it.Line) andalso (it.EndCh <= it.Ch) then it.EndCh = it.Ch + 1
+    end if
+    if len( d.NotePath ) > 0 then
+        it.RelUri = PathToUri( d.NotePath )
+        it.RelLine = iif( d.NoteLine > 0, d.NoteLine - 1, 0 )
+        it.RelCh = iif( d.NoteCol > 0, d.NoteCol - 1, 0 )
+        it.RelMsg = d.NoteText
+    end if
+    return it
+end function
+
+private sub Structural_( byval doc as TextDocumentPtr, byref out_ as CdItems )
+    out_.Clear( )
+    dim as string body = doc->Text( )
+    dim byref as DiagnosticArray ds = doc->Diagnostics( )
+    for i as int32 = 0 to ds.Count( ) - 1
+        dim as SourcePosition a = OffsetToSourcePosition( body, doc->Index( ), ds[i].StartOffset )
+        dim as SourcePosition b = OffsetToSourcePosition( body, doc->Index( ), ds[i].EndOffset )
+        dim as CdItem it
+        it.Line = a.Line : it.Ch = a.Column
+        it.EndLine = b.Line : it.EndCh = b.Column
+        it.Severity = ds[i].Severity
+        it.Code_ = ds[i].Code_
+        it.Message = ds[i].Message_
+        out_.Push( it )
+    next
+end sub
+
+private function LastIndex_( byref uri as string ) as int32
+    for i as int32 = 0 to g_cdLast.Count( ) - 1
+        if g_cdLast[i].Uri = uri then return i
+    next
+    return -1
+end function
+
+private sub AddItem_( byref rb as JsonBuilder, byval list_ as JsonNode, byref it as CdItem )
+    dim as JsonNode item = rb.NewObject( )
+    dim as JsonNode rg = rb.NewObject( )
+    dim as JsonNode s = rb.NewObject( )
+    rb.SetInt( s, "line", it.Line ) : rb.SetInt( s, "character", it.Ch )
+    dim as JsonNode e = rb.NewObject( )
+    rb.SetInt( e, "line", it.EndLine ) : rb.SetInt( e, "character", it.EndCh )
+    rb.SetNode( rg, "start", s ) : rb.SetNode( rg, "end", e )
+    rb.SetNode( item, "range", rg )
+    rb.SetInt( item, "severity", it.Severity )
+    rb.SetStr( item, "code", it.Code_ )
+    rb.SetStr( item, "source", iif( it.IsCompiler, "tiko", DIAG_SOURCE ) )
+    rb.SetStr( item, "message", it.Message )
+    if len( it.RelUri ) > 0 then
+        dim as JsonNode rel = rb.NewArray( )
+        dim as JsonNode ri = rb.NewObject( )
+        dim as JsonNode lc = rb.NewObject( )
+        rb.SetStr( lc, "uri", it.RelUri )
+        dim as JsonNode rr = rb.NewObject( )
+        dim as JsonNode p = rb.NewObject( )
+        rb.SetInt( p, "line", it.RelLine ) : rb.SetInt( p, "character", it.RelCh )
+        dim as JsonNode p2 = rb.NewObject( )
+        rb.SetInt( p2, "line", it.RelLine ) : rb.SetInt( p2, "character", it.RelCh )
+        rb.SetNode( rr, "start", p ) : rb.SetNode( rr, "end", p2 )
+        rb.SetNode( lc, "range", rr )
+        rb.SetNode( ri, "location", lc )
+        rb.SetStr( ri, "message", it.RelMsg )
+        rb.PushNode( rel, ri )
+        rb.SetNode( item, "relatedInformation", rel )
+    end if
+    rb.PushNode( list_, item )
+end sub
+
+'' Sends compiler + structural, the structural ones only on lines where the compiler
+'' reported no error. Called with g_cdMutex held, so the two threads' sends keep order.
+private sub Send_( byref srv as Server, byref uri as string, byval version_ as longint, _
+                   byref structural as CdItems, byref compiler as CdItems )
+    dim as JsonBuilder rb
+    dim as JsonNode params = rb.NewObject( )
+    rb.SetStr( params, "uri", uri )
+    rb.SetInt( params, "version", version_ )
+    dim as JsonNode list_ = rb.NewArray( )
+    for i as int32 = 0 to compiler.Count( ) - 1
+        AddItem_( rb, list_, compiler[i] )
+    next
+    for i as int32 = 0 to structural.Count( ) - 1
+        dim as boolean clash = false
+        for k as int32 = 0 to compiler.Count( ) - 1
+            if (compiler[k].Severity = 1) andalso (compiler[k].Line = structural[i].Line) then
+                clash = true
+                exit for
+            end if
+        next
+        if clash = false then AddItem_( rb, list_, structural[i] )
+    next
+    rb.SetNode( params, "diagnostics", list_ )
+    srv.SendNotification( LSP_PUBLISH_DIAGNOSTICS, rb, params )
+end sub
+
+'' ---- the worker ---------------------------------------------------------------
+
+private sub RunOne_( byref rq as CdRequest )
+    dim as FeScanResult res
+    dim as boolean ok = FrontEndScan( rq.Scan, res )
+    dim as CdItems items
+    if ok then
+        dim as string docKey = FePathKey( rq.DocPath )
+        dim as boolean isRoot = (FePathKey( rq.Scan.Path ) = docKey)
+        for i as int32 = 0 to res.Diags.Count( ) - 1
+            dim byref as FeDiag d = res.Diags[i]
+            if len( d.Path ) = 0 then
+                if isRoot then items.Push( ItemOf_( d, rq.DocText ) )
+            elseif FePathKey( d.Path ) = docKey then
+                items.Push( ItemOf_( d, rq.DocText ) )
+            end if
+        next
+        LogDebug( "compiler scan of " & UriFileName( rq.Uri ) & " v" & rq.Version & _
+                  iif( isRoot, "", " (through " & rq.Scan.Path & ")" ) & ": " & items.Count( ) & _
+                  " of " & res.Diags.Count( ) & " diagnostic(s), " & res.Millis & " ms" )
+    else
+        LogWarn( "compiler scan failed for " & rq.Scan.Path )
+    end if
+
+    mutexlock( g_cdMutex )
+    dim as longint latest = -1
+    dim as boolean known = g_cdLatest.TryGet( rq.Uri, latest )
+    dim as boolean current = known andalso (latest = rq.Version)
+    if current = false then LogDebug( "compiler scan of " & UriFileName( rq.Uri ) & " v" & rq.Version & _
+                                      " dropped: the editor is at v" & latest )
+    if ok andalso current then
+        dim as int32 li = LastIndex_( rq.Uri )
+        if li < 0 then
+            dim as CdLast nl
+            nl.Uri = rq.Uri
+            g_cdLast.Push( nl )
+            li = g_cdLast.Count( ) - 1
+        end if
+        g_cdLast[li].Items = items
+        if g_cdServer <> 0 then Send_( *g_cdServer, rq.Uri, rq.Version, rq.Structural, items )
+    end if
+    mutexunlock( g_cdMutex )
+end sub
+
+private sub Worker_( byval unused as any ptr )
+    do
+        mutexlock( g_cdMutex )
+        while (g_cdPending.Count( ) = 0) andalso (g_cdStop = false)
+            condwait( g_cdCond, g_cdMutex )
+        wend
+        if g_cdStop then
+            mutexunlock( g_cdMutex )
+            exit do
+        end if
+        g_cdBusy = true
+        dim as longint stamp = g_cdStamp
+        mutexunlock( g_cdMutex )
+
+        '' Quiet for CD_DEBOUNCE_MS: every keystroke restarts the wait.
+        dim as double since = timer( )
+        do
+            sleep 50, 1
+            mutexlock( g_cdMutex )
+            dim as longint now_ = g_cdStamp
+            dim as boolean stop_ = g_cdStop
+            mutexunlock( g_cdMutex )
+            if stop_ then exit do
+            if now_ <> stamp then
+                stamp = now_
+                since = timer( )
+            elseif (timer( ) - since) * 1000 >= CD_DEBOUNCE_MS then
+                exit do
+            end if
+        loop
+
+        mutexlock( g_cdMutex )
+        if g_cdStop orelse (g_cdPending.Count( ) = 0) then
+            g_cdBusy = false
+            mutexunlock( g_cdMutex )
+            continue do
+        end if
+        dim as CdRequest rq = g_cdPending[0]
+        g_cdPending.Remove( 0 )
+        mutexunlock( g_cdMutex )
+
+        RunOne_( rq )
+
+        mutexlock( g_cdMutex )
+        g_cdBusy = false
+        mutexunlock( g_cdMutex )
+    loop
+end sub
+
+'' ---- the message loop's side ----------------------------------------------------
+
+function CompilerScanRequestFor( byref srv as Server, byval doc as TextDocumentPtr, byref rq as FeScanRequest ) as boolean
+    dim as string docPath = doc->FilePath( )
+    dim as boolean scan_ = (len( docPath ) > 0)
+    if scan_ then
+        if IsRootFile_( docPath ) then
+            rq.Path = docPath
+            rq.Text = doc->Text( )
+            rq.HasText = true
+        else
+            scan_ = false
+            dim as long fi = srv.Index->IndexOfUri( doc->Uri( ) )
+            if fi >= 0 then
+                dim as containers.Array( of long ) by_
+                srv.Index->IncludedBy( fi, by_ )
+                for k as int32 = 0 to by_.Count( ) - 1
+                    dim as long f = by_[k]
+                    if srv.Index->IsExternal( f ) then continue for
+                    dim as string p = srv.Index->FilePath( f )
+                    if IsRootFile_( p ) = false then continue for
+                    rq.Path = p
+                    dim as TextDocumentPtr od = srv.Documents.Find( srv.Index->FileUri( f ) )
+                    if od <> 0 then
+                        rq.Text = od->Text( )
+                        rq.HasText = true
+                    end if
+                    scan_ = true
+                    exit for
+                next
+            end if
+        end if
+    end if
+
+    if scan_ then
+        '' Every other open buffer stands in for its file.
+        dim as containers.Array( of string ) uris = srv.Documents.OpenUris( )
+        dim as string rootKey = FePathKey( rq.Path )
+        for k as int32 = 0 to uris.Count( ) - 1
+            dim as TextDocumentPtr od = srv.Documents.Find( uris[k] )
+            if od = 0 then continue for
+            dim as string p = od->FilePath( )
+            if (len( p ) = 0) orelse (FePathKey( p ) = rootKey) then continue for
+            rq.OverlayPaths.Push( p )
+            rq.OverlayTexts.Push( od->Text( ) )
+        next
+        dim as PathArray incs = ToolchainIncDirs( )
+        for k as int32 = 0 to incs.Count( ) - 1
+            rq.IncludeDirs.Push( incs[k] )
+        next
+        rq.PkgDir = ToolchainPkgDir( )
+    end if
+
+    return scan_
+end function
+
+sub CompilerDiagPublish( byref srv as Server, byval doc as TextDocumentPtr )
+    if doc = 0 then exit sub
+    g_cdServer = @srv
+
+    dim as CdRequest rq
+    rq.Uri = doc->Uri( )
+    rq.Version = doc->Version( )
+    rq.DocPath = doc->FilePath( )
+    rq.DocText = doc->Text( )
+    Structural_( doc, rq.Structural )
+
+    dim as boolean scan_ = CompilerScanRequestFor( srv, doc, rq.Scan )
+
+    mutexlock( g_cdMutex )
+    g_cdLatest.Put( rq.Uri, rq.Version )
+    dim as int32 li = LastIndex_( rq.Uri )
+    dim as CdItems none_
+    if (scan_ = false) orelse (CompilerDiagEnabled( ) = false) then
+        '' Structural only, and nothing stale from an earlier scan.
+        if li >= 0 then g_cdLast.Remove( li )
+        Send_( srv, rq.Uri, rq.Version, rq.Structural, none_ )
+    else
+        if li >= 0 then
+            Send_( srv, rq.Uri, rq.Version, rq.Structural, g_cdLast[li].Items )
+        else
+            Send_( srv, rq.Uri, rq.Version, rq.Structural, none_ )
+        end if
+        dim as boolean replaced = false
+        for k as int32 = 0 to g_cdPending.Count( ) - 1
+            if g_cdPending[k].Uri = rq.Uri then
+                g_cdPending[k] = rq
+                replaced = true
+                exit for
+            end if
+        next
+        if replaced = false then g_cdPending.Push( rq )
+        g_cdStamp += 1
+        if g_cdThread = 0 then
+            g_cdThread = threadcreate( @Worker_, 0, CD_THREAD_STACK )
+            LogInfo( "compiler diagnostics: tiko's front end, contract " & FrontEndVersion( ) )
+        end if
+        condsignal( g_cdCond )
+    end if
+    mutexunlock( g_cdMutex )
+end sub
+
+sub CompilerDiagForget( byref uri as string )
+    mutexlock( g_cdMutex )
+    dim as int32 li = LastIndex_( uri )
+    if li >= 0 then g_cdLast.Remove( li )
+    for k as int32 = g_cdPending.Count( ) - 1 to 0 step -1
+        if g_cdPending[k].Uri = uri then g_cdPending.Remove( k )
+    next
+    if g_cdLatest.Contains( uri ) then g_cdLatest.Remove( uri )
+    mutexunlock( g_cdMutex )
+end sub
+
+sub CompilerDiagShutdown( )
+    if g_cdThread = 0 then exit sub
+    mutexlock( g_cdMutex )
+    g_cdStop = true
+    condsignal( g_cdCond )
+    mutexunlock( g_cdMutex )
+    threadwait( g_cdThread )
+    g_cdThread = 0
+end sub
+
+function CompilerDiagIdle( byval ms as int32 ) as boolean
+    dim as double t0 = timer( )
+    do
+        mutexlock( g_cdMutex )
+        dim as boolean idle = (g_cdPending.Count( ) = 0) andalso (g_cdBusy = false)
+        mutexunlock( g_cdMutex )
+        if idle then return true
+        if (timer( ) - t0) * 1000 >= ms then return false
+        sleep 20, 1
+    loop
+end function

@@ -1,0 +1,49 @@
+'' ############################################################################
+''  analysis/compilerdiag.ti -- the compiler's diagnostics, as the user types
+''
+''  Every change to a buffer queues a scan of it through the linked-in front
+''  end (frontend.ti): ONE worker thread, 300 ms after the last keystroke, the
+''  latest version of each document only. A scan sees every open buffer, not
+''  the disk, and the server's include and package directories.
+''
+''  WHAT IS SCANNED. A .tiko / .bas file as itself. A header (.ti / .bi) through
+''  a file that includes it -- the workspace's include graph -- keeping what lands
+''  in the header; a header nothing includes gets the structural diagnostics
+''  only, because on its own every name it uses from elsewhere is undeclared.
+''
+''  WHAT IS PUBLISHED, by either thread, under one lock so the two never
+''  interleave: the compiler's diagnostics, plus the structural ones
+''  (analysis/parser) on lines the compiler said nothing about. Between a keystroke
+''  and its scan the LAST compiler set stays up beside fresh structural ones --
+''  squiggles that flicker off and on with every key are worse than one that
+''  is a line out for 300 ms. A result for a version the editor has moved past
+''  is dropped.
+'' ############################################################################
+
+#pragma once
+
+#include once "../lsp/dispatcher.ti"
+#include once "frontend.ti"
+
+'' What a scan of `doc` reads: the file itself (.tiko / .bas), or a workspace file that
+'' includes this header; every other open buffer as an overlay; the server's include
+'' and package directories. False when there is nothing to scan it through.
+declare function CompilerScanRequestFor( byref srv as Server, byval doc as TextDocumentPtr, _
+                                         byref rq as FeScanRequest ) as boolean
+
+'' Off: the server publishes structural diagnostics only, as before.
+declare sub CompilerDiagSetEnabled( byval on_ as boolean )
+declare function CompilerDiagEnabled( ) as boolean
+
+'' After a buffer changed (didOpen / didChange / didSave): publish now, with the
+'' last compiler set, and queue a scan.
+declare sub CompilerDiagPublish( byref srv as Server, byval doc as TextDocumentPtr )
+
+'' After didClose: forget the document, and clear what the editor shows for it.
+declare sub CompilerDiagForget( byref uri as string )
+
+'' Stops the worker; every path out of the server calls it.
+declare sub CompilerDiagShutdown( )
+
+'' For tests: wait until the queue is empty and the worker idle (at most ms).
+declare function CompilerDiagIdle( byval ms as int32 ) as boolean

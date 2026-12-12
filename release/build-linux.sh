@@ -22,6 +22,8 @@
 #    5. release/pack.py: the tarball, into the source tree's dist/
 #
 #    TIKO_LSP_TIKO        tiko   (default <tree>/../tiko-lang/toolchains/tiko-linux/bin/tiko)
+#    TIKO_LSP_PARSER      tiko's front end, the static parser archive (default <tree>/../tiko-lang/bin/parser_<plat>.a,
+#                         which package.sh builds with the packaged compiler)
 #    TIKO_LSP_GLIBC_MAX   newest glibc symbol version allowed (default 2.35)
 # ============================================================================
 set -euo pipefail
@@ -57,6 +59,10 @@ mkdir -p "$W"
 # would build against something no user has.
 unset TIKO_INCLUDE TIKO_LIBPATH TIKO_PKG
 export TIKO_LSP_TIKO=$TIKO
+# tiko's front end, linked in: the archive package.sh built with this toolchain's compiler.
+# Resolved here, against THIS tree -- the suite runs in a copy under $HOME.
+export TIKO_LSP_PARSER=${TIKO_LSP_PARSER:-"$(cd "$ROOT/../tiko-lang/bin" && pwd)/parser_${PLAT/-/_}.a"}
+[ -f "$TIKO_LSP_PARSER" ] || { echo "parser archive not found: $TIKO_LSP_PARSER -- set TIKO_LSP_PARSER" >&2; exit 1; }
 
 echo "== [2/5] server + suite (log: $LOG)"
 set +e
