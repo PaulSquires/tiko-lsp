@@ -21,7 +21,12 @@ fi
 
 # tiko's front end, LINKED IN (src/analysis/frontend.ti): tiko-lang's static parser archive,
 # built by THIS tiko -- 'TIKO_SEED=<it> build/build.sh Release --lib' in tiko-lang.
-PARSER=${TIKO_LSP_PARSER:-"$ROOT/../tiko-lang/bin/parser_linux_x86_64.a"}
+case "$(uname -s)-$(uname -m)" in
+    Darwin-*)        TKP_PLAT=macos_arm64 ;;
+    *-aarch64)       TKP_PLAT=linux_arm64 ;;
+    *)               TKP_PLAT=linux_x86_64 ;;
+esac
+PARSER=${TIKO_LSP_PARSER:-"$ROOT/../tiko-lang/bin/parser_$TKP_PLAT.a"}
 if [ ! -f "$PARSER" ]; then
     echo "parser archive not found: $PARSER -- build it in tiko-lang (build/build.sh Release --lib)" >&2
     echo "or set TIKO_LSP_PARSER." >&2

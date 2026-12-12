@@ -42,13 +42,20 @@ integer above 2^53 loses precision (LSP's ids, positions and lengths are far bel
 it; integers WRITTEN are exact, see below); a string is NUL-terminated, so an escaped
 `\u0000` ends it; invalid UTF-8 in an incoming message is read rather than refused.
 
-### Why the compiler frontend is not here yet
+### The compiler's front end is linked in (phase 13)
 
-`Server` and the handlers deal in `RpcMessage` and `JsonBuilder`, never in text
-offsets or tokens. When the compiler frontend arrives it plugs in under
-`src/analysis/` and hands the handlers symbols; the dispatcher does not change.
-This is what keeps "run the compiler as a subprocess" from ever becoming tempting:
-there is no place in the design where a process boundary would fit.
+Since phase 13 the server links tiko-lang's front end, the static archive
+`parser_<os>_<arch>.a`, through one file: `src/analysis/frontend.tiko`. It mirrors the
+records of the C contract `tikoparser.ti` (v6), serialises every call with one mutex, and
+gives the rest of the server plain tiko types (`FeDiag`, `FeSymbol`, `FeRef`). No other
+file names a `TKP_` record. There is still no process boundary: the compiler runs in this
+process, on the calling thread. Three features use it:
+`analysis/compilerdiag` (diagnostics as you type), `analysis/resolvedrefs` (references and
+rename by symbol) and `handlers/formatting` (`tiko fmt`). Each falls back to the
+structural analysis when the scan cannot answer. See [phase13.md](phase13.md).
+
+The archive **must be built by the tiko that builds the server**. Its std modules and the
+server's are one copy, and a different compiler's objects disagree about them.
 
 ## Ownership
 
@@ -170,9 +177,11 @@ single-line `IF`. See [phase7.md](phase7.md#formatting).
 
 ## Threading
 
-There is none. One message is read, dispatched and answered before the next is
-read. Phase 6 moves analysis onto a worker; the seam is already in place, because
-the dispatcher's only shared state is the `Server` object and the handler registry.
+Messages are read, dispatched and answered one at a time on the main thread. Two
+workers run beside it: the index builder (phase 8) and, since phase 13, the compiler
+diagnostics worker, which owns the debounce and the queue and publishes
+`textDocument/publishDiagnostics` itself. `Server.SendRaw` holds a mutex around each
+write, so a notification from a worker never interleaves with a response.
 
 ## Traps that cost a run
 

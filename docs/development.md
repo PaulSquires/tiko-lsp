@@ -40,7 +40,7 @@ and `tiko --print-cincludes` -- see below.
         +-----------------------------------------+
 ```
 
-## Status: phases 1-12 complete
+## Status: phases 1-13 complete
 
 | Phase | Contents | State |
 | --- | --- | --- |
@@ -56,6 +56,7 @@ and `tiko --print-cincludes` -- see below.
 | 10 | the include graph: what a file can actually see | **done** |
 | 11 | tiko modules: `#import`, `alias.` completion and definition, `tiko.toml` packages, the toolchain `std` | **done** |
 | 12 | `#cinclude`: C headers, through the binding the compiler makes ([docs/phase12.md](phase12.md)) | **done** |
+| 13 | tiko's front end linked in: compiler diagnostics as you type, references and rename by symbol, `tiko fmt` ([docs/phase13.md](phase13.md)) | **done** |
 
 The `initialize` response advertises exactly what works: `textDocumentSync`
 (incremental), `positionEncoding`, `documentSymbolProvider`, `hoverProvider`,
@@ -151,11 +152,28 @@ what it needs at its top, and the `.bi` headers use `containers.Array` / `contai
 without importing anything themselves. A new `.bas` must start with
 `#import "std/containers"`.
 
+### tiko's front end: the parser archive
+
+The server links tiko-lang's front end statically: `parser_<os>_<arch>.a`, which
+tiko-lang's `build/package.sh` builds with the compiler it packages. From a source tree,
+build it with **the same tiko that builds the server**, because the std modules must be
+one copy:
+
+```bash
+cd ../tiko-lang
+TIKO_SEED=$PWD/toolchains/tiko-windows/tiko.exe bash build/build.sh Release --lib
+```
+
+The build scripts look for it at `../tiko-lang/bin/parser_<os>_<arch>.a`. Set
+`TIKO_LSP_PARSER` to use a different one. On Windows the archive brings in its system
+libraries (`secur32`, `crypt32`, `ncrypt`, `iphlpapi`, `ws2_32`) through `#inclib` in
+`src/analysis/frontend.tiko`.
+
 ### Windows
 
-Needs the tiko toolchain (`tiko-lang/toolchains/tiko-windows`) and nothing else: JSON is
-cJSON, tiko's `vendor/cJSON` package, which the toolchain ships prebuilt and the server
-links statically.
+Needs the tiko toolchain (`tiko-lang/toolchains/tiko-windows`) and the parser archive above.
+JSON is cJSON, tiko's `vendor/cJSON` package, which the toolchain ships prebuilt and the
+server links statically.
 
 ```bash
 build\_compile.bat
@@ -366,7 +384,7 @@ file is saved. See [docs/phase12.md](phase12.md).
 build\_run_tests.bat
 ```
 
-(or `sh build/_run_tests.sh`). Twelve suites, 1,130 assertions:
+(or `sh build/_run_tests.sh`). Thirteen suites, plus the piped sessions:
 
 - **framing** — 43 assertions over `MessageFramer`: torn messages fed one byte at a
   time, several messages per read, CRLF and bare LF, unknown headers, UTF-8 byte
@@ -422,7 +440,11 @@ build\_run_tests.bat
   including everything it must leave alone: an already-tidy file (zero edits),
   broken structure (zero edits, and a reason), comment art inside a block
   comment, a `#macro` body, a `#if` body, and a wrapped line's alignment.
-- **piped session** — 200 assertions against a **real `tiko-lsp` process** driven
+- **frontend** — 16 assertions at the linked-in compiler's boundary: the report's
+  `dim x as long = "not a number"` is TKO0653 at 3:5, an error, LSP character 4; two
+  fields called `Count` on two types bind each use to its own field (writes flagged);
+  `tiko fmt` over a buffer, and its refusal of an unclosed block at the line that says so.
+- **piped session** — 201 assertions against a **real `tiko-lsp` process** driven
   over a pipe: `session_tool --write` emits a byte-exact scripted session, the
   server runs it, and `session_tool --check` reframes and validates the reply
   stream — including that two edits in one `didChange` applied in order against

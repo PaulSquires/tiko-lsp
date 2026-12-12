@@ -15,7 +15,12 @@ mkdir -p "$ROOT/bin"
 
 echo "[1/14] building the server"
 sh "$ROOT/build/_compile.sh"
-PARSER=${TIKO_LSP_PARSER:-"$ROOT/../tiko-lang/bin/parser_linux_x86_64.a"}
+case "$(uname -s)-$(uname -m)" in
+    Darwin-*)        TKP_PLAT=macos_arm64 ;;
+    *-aarch64)       TKP_PLAT=linux_arm64 ;;
+    *)               TKP_PLAT=linux_x86_64 ;;
+esac
+PARSER=${TIKO_LSP_PARSER:-"$ROOT/../tiko-lang/bin/parser_$TKP_PLAT.a"}
 
 echo "[2/14] framing tests"
 "$TIKO" -w all -mt "$ROOT/tests/test_framing.tiko" \

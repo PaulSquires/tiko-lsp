@@ -16,6 +16,7 @@
 #  The version is read from src/lsp/protocol.ti; set it with release/bump.py.
 #
 #    TIKO_LSP_TIKO    tiko.exe   (default C:/dev/tiko-lang/toolchains/tiko-windows/tiko.exe)
+#    TIKO_LSP_PARSER  tiko's front end (default C:\dev\tiko-lang\bin\parser_windows_x86_64.a, from package.sh)
 #    TIKO_CLANG        clang.exe  (default C:/Program Files/LLVM/bin/clang.exe) -- its
 #                     llvm-objdump reads the gates
 # ============================================================================
