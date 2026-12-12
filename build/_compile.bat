@@ -22,6 +22,16 @@ if not exist "%TIKO%" (
     exit /b 1
 )
 
+rem tiko's front end, LINKED IN (src\analysis\frontend.ti): tiko-lang's static parser
+rem archive, built by THIS tiko -- 'TIKO_SEED=<it> build/build.sh Release --lib' there.
+set PARSER=C:\dev\tiko-lang\bin\parser_windows_x86_64.a
+if not "%TIKO_LSP_PARSER%"=="" set PARSER=%TIKO_LSP_PARSER%
+if not exist "%PARSER%" (
+    echo Parser archive not found: %PARSER%
+    echo Build it in tiko-lang ^(build/build.sh Release --lib^), or set TIKO_LSP_PARSER.
+    exit /b 1
+)
+
 if not exist "%ROOT%\bin" mkdir "%ROOT%\bin"
 
 set SOURCES=^
@@ -59,6 +69,9 @@ set SOURCES=^
  "%ROOT%\src\analysis\signature.tiko"^
  "%ROOT%\src\analysis\semantic.tiko"^
  "%ROOT%\src\analysis\format.tiko"^
+ "%ROOT%\src\analysis\frontend.tiko"^
+ "%ROOT%\src\analysis\compilerdiag.tiko"^
+ "%ROOT%\src\analysis\resolvedrefs.tiko"^
  "%ROOT%\src\workspace\workspace.tiko"^
  "%ROOT%\src\workspace\symbol_index.tiko"^
  "%ROOT%\src\workspace\modules.tiko"^
@@ -72,7 +85,7 @@ set SOURCES=^
  "%ROOT%\src\utils\uri.tiko"
 
 echo Building tiko-lsp.exe
-"%TIKO%" -w all -mt %SOURCES% -x "%ROOT%\bin\tiko-lsp.exe"
+"%TIKO%" -w all -mt %SOURCES% "%PARSER%" -x "%ROOT%\bin\tiko-lsp.exe"
 if errorlevel 1 (
     echo.
     echo BUILD FAILED

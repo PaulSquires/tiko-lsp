@@ -112,10 +112,21 @@ end sub
 ''  Outgoing
 '' ----------------------------------------------------------------------------
 
+'' ONE WRITER AT A TIME: the compiler-diagnostics worker (analysis/compilerdiag) sends
+'' its notifications from its own thread, and two messages interleaved on stdout are
+'' a framing error the client cannot recover from.
+dim shared as any ptr g_sendMutex
+private sub InitSendMutex constructor
+    g_sendMutex = mutexcreate( )
+end sub
+
 function Server.SendRaw( byref payload as string ) as boolean
     if( this.m_tp = NULL ) then return false
     if( LogIsEnabled( LSPLOG_TRACE ) ) then LogTrace( "--> " & payload )
-    return this.m_tp->WriteMessage( payload )
+    mutexlock( g_sendMutex )
+    dim as boolean ok = this.m_tp->WriteMessage( payload )
+    mutexunlock( g_sendMutex )
+    return ok
 end function
 
 sub Server.SendResponse( byref id as RpcId, byref rb as JsonBuilder, byval resultNode as JsonNode )

@@ -1,0 +1,217 @@
+'' ############################################################################
+''  analysis/resolvedrefs.tiko -- every use of ONE symbol (resolvedrefs.ti)
+'' ############################################################################
+
+#import "std/containers"
+#include once "resolvedrefs.ti"
+#include once "frontend.ti"
+#include once "compilerdiag.ti"
+#include once "../workspace/workspace.ti"
+#include once "../utils/logging.ti"
+#include once "../utils/uri.ti"
+
+'' At most this many further files are scanned for uses outside the first one's
+'' unit: each is a whole front-end run.
+const RR_MAX_EXTRA_ROOTS = 24
+
+private function IsRoot_( byref path_ as string ) as boolean
+    dim as string e = lcase( right( path_, 5 ) )
+    return (e = ".tiko") orelse (lcase( right( path_, 4 ) ) = ".bas")
+end function
+
+'' The identity of symbol s of a scan: its declaration.
+private function IdentOf_( byref res as FeScanResult, byval s as int32 ) as string
+    if (s < 0) orelse (s >= res.Symbols.Count( )) then return ""
+    dim byref as FeSymbol y = res.Symbols[s]
+    if (y.Line <= 0) orelse (len( y.Path ) = 0) then return ""
+    return FePathKey( y.Path ) & "|" & y.Line & "|" & y.Col & "|" & lcase( y.Name )
+end function
+
+'' The text of a file: its open buffer, else the disk. "" when neither.
+private function TextOf_( byref srv as Server, byref path_ as string, byref uri as string ) as string
+    dim as string key = FePathKey( path_ )
+    dim as containers.Array( of string ) uris = srv.Documents.OpenUris( )
+    for k as int32 = 0 to uris.Count( ) - 1
+        dim as TextDocumentPtr od = srv.Documents.Find( uris[k] )
+        if od = 0 then continue for
+        if FePathKey( od->FilePath( ) ) = key then
+            uri = od->Uri( )
+            return od->Text( )
+        end if
+    next
+    uri = PathToUri( path_ )
+    dim as long fi = srv.Index->IndexOfUri( uri )
+    if fi >= 0 then uri = srv.Index->FileUri( fi )
+    dim as string body
+    if ReadSourceFile( path_, body ) = false then return ""
+    return body
+end function
+
+type RrSite_
+    Path    as string
+    Line    as int32
+    Col     as int32
+    Length  as int32
+    IsDecl  as boolean
+    IsWrite as boolean
+end type
+
+'' Every site of `ident` in one scan, appended to sites unless already there.
+private sub Collect_( byref res as FeScanResult, byref ident as string, _
+                      byref sites as containers.Array( of RrSite_ ), byref seen as containers.Set( of string ) )
+    dim as containers.Array( of boolean ) match_
+    for s as int32 = 0 to res.Symbols.Count( ) - 1
+        dim as boolean m = (IdentOf_( res, s ) = ident)
+        match_.Push( m )
+        if m then
+            dim byref as FeSymbol y = res.Symbols[s]
+            dim as string k = FePathKey( y.Path ) & "|" & y.Line & "|" & y.Col
+            if seen.Contains( k ) then continue for
+            seen.Add( k )
+            dim as RrSite_ st
+            st.Path = y.Path : st.Line = y.Line : st.Col = y.Col
+            st.Length = len( y.Name ) : st.IsDecl = true
+            sites.Push( st )
+        end if
+    next
+    for i as int32 = 0 to res.Refs.Count( ) - 1
+        dim byref as FeRef r = res.Refs[i]
+        if (r.Sym < 0) orelse (r.Sym >= match_.Count( )) then continue for
+        if match_[r.Sym] = false then continue for
+        dim as string k = FePathKey( r.Path ) & "|" & r.Line & "|" & r.Col
+        if seen.Contains( k ) then continue for
+        seen.Add( k )
+        dim as RrSite_ st
+        st.Path = r.Path : st.Line = r.Line : st.Col = r.Col
+        st.Length = r.Length : st.IsWrite = r.IsWrite
+        sites.Push( st )
+    next
+end sub
+
+function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, _
+                             byval offset as long, byref name_ as string, _
+                             byref occ as ResolvedOccs, byref why as string ) as boolean
+    occ.Clear( )
+    name_ = "" : why = ""
+    if FrontEndAvailable( ) = false then
+        why = "the front end is not linked in"
+        return false
+    end if
+    dim as FeScanRequest rq
+    if CompilerScanRequestFor( srv, doc, rq ) = false then
+        why = "no file to scan this one through"
+        return false
+    end if
+    rq.WantRefs = true
+    dim as FeScanResult res
+    if FrontEndScan( rq, res ) = false then
+        why = "the scan failed"
+        return false
+    end if
+
+    '' The cursor as the library counts: 1-based line, 1-based byte column.
+    dim as string body = doc->Text( )
+    dim as int32 line1 = 1, ls = 0
+    for i as int32 = 0 to offset - 1
+        if i >= len( body ) then exit for
+        if body[i] = 10 then
+            line1 += 1
+            ls = i + 1
+        end if
+    next
+    dim as int32 col1 = offset - ls + 1
+    dim as string docKey = FePathKey( doc->FilePath( ) )
+
+    dim as int32 sym = -1
+    for i as int32 = 0 to res.Refs.Count( ) - 1
+        dim byref as FeRef r = res.Refs[i]
+        if (r.Line = line1) andalso (col1 >= r.Col) andalso (col1 <= r.Col + r.Length) andalso _
+           (FePathKey( r.Path ) = docKey) then
+            sym = r.Sym
+            exit for
+        end if
+    next
+    if sym < 0 then
+        for s as int32 = 0 to res.Symbols.Count( ) - 1
+            dim byref as FeSymbol y = res.Symbols[s]
+            if (y.Line = line1) andalso (col1 >= y.Col) andalso (col1 <= y.Col + len( y.Name )) andalso _
+               (FePathKey( y.Path ) = docKey) then
+                sym = s
+                exit for
+            end if
+        next
+    end if
+    dim as string ident = IdentOf_( res, sym )
+    if len( ident ) = 0 then
+        why = "the cursor is not on a name the compiler resolved"
+        return false
+    end if
+    name_ = res.Symbols[sym].Name
+
+    dim as containers.Array( of RrSite_ ) sites
+    dim as containers.Set( of string ) seen
+    Collect_( res, ident, sites, seen )
+
+    '' Files this unit read are done; other roots that mention the name are scanned.
+    dim as containers.Set( of string ) covered
+    for i as int32 = 0 to res.Files.Count( ) - 1
+        covered.Add( FePathKey( res.Files[i] ) )
+    next
+    dim as string lowerName = lcase( name_ )
+    dim as int32 extra = 0
+    for f as long = 0 to srv.Index->FileCount( ) - 1
+        if extra >= RR_MAX_EXTRA_ROOTS then
+            LogInfo( "references: stopped after " & RR_MAX_EXTRA_ROOTS & " further files" )
+            exit for
+        end if
+        if srv.Index->IsExternal( f ) then continue for
+        dim as string p = srv.Index->FilePath( f )
+        if IsRoot_( p ) = false then continue for
+        if covered.Contains( FePathKey( p ) ) then continue for
+        dim as string u
+        dim as string t = TextOf_( srv, p, u )
+        dim as containers.Array( of long ) offs
+        FindIdentifierOffsets( t, lowerName, offs )
+        if offs.Count( ) = 0 then continue for
+        dim as TextDocumentPtr od = srv.Documents.Find( u )
+        dim as FeScanRequest rq2
+        rq2.Path = p
+        if od <> 0 then
+            rq2.Text = od->Text( )
+            rq2.HasText = true
+        end if
+        rq2.OverlayPaths = rq.OverlayPaths
+        rq2.OverlayTexts = rq.OverlayTexts
+        rq2.IncludeDirs = rq.IncludeDirs
+        rq2.PkgDir = rq.PkgDir
+        rq2.WantRefs = true
+        dim as FeScanResult res2
+        extra += 1
+        if FrontEndScan( rq2, res2 ) = false then continue for
+        for i as int32 = 0 to res2.Files.Count( ) - 1
+            covered.Add( FePathKey( res2.Files[i] ) )
+        next
+        Collect_( res2, ident, sites, seen )
+    next
+
+    '' Positions, from each file's text. A site whose text is not the name (a buffer
+    '' that moved on, a macro's expansion) is dropped rather than guessed at.
+    for i as int32 = 0 to sites.Count( ) - 1
+        dim byref as RrSite_ st = sites[i]
+        dim as string u
+        dim as string t = TextOf_( srv, st.Path, u )
+        dim as int32 at = FeOffsetOf( t, st.Line, st.Col )
+        if (at < 0) orelse (lcase( mid( t, at + 1, st.Length ) ) <> lowerName) then continue for
+        dim as ResolvedOcc o
+        o.Uri = u
+        o.Path = st.Path
+        o.Line = st.Line - 1
+        o.Ch = FeUtf16Col( t, st.Line, st.Col )
+        o.EndCh = FeUtf16Col( t, st.Line, st.Col + st.Length )
+        o.IsDecl = st.IsDecl
+        o.IsWrite = st.IsWrite
+        occ.Push( o )
+    next
+    LogDebug( "resolved '" & name_ & "': " & occ.Count( ) & " site(s), " & extra & " further file(s) scanned" )
+    return true
+end function

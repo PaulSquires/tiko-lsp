@@ -5,6 +5,7 @@
 #import "std/containers"
 #include once "text_document.ti"
 #include once "../lsp/publish.ti"
+#include once "../analysis/compilerdiag.ti"
 #include once "../workspace/workspace.ti"
 #include once "../utils/logging.ti"
 #include once "../utils/uri.ti"
@@ -67,7 +68,7 @@ private function OnDidOpen( byref srv as Server, _
     '' just ran.
     srv.Index->ResolveIncludes( )
 
-    PublishDocumentDiagnostics( srv, doc )
+    CompilerDiagPublish( srv, doc )
     return JsonNode( )
 end function
 
@@ -153,7 +154,7 @@ private function OnDidChange( byref srv as Server, _
     '' is the largest source in fbc's own compiler. That is comfortably inside
     '' a keystroke for anything normal, and the reason there is no debouncing
     '' yet -- it belongs with the background analysis of phase 6.
-    PublishDocumentDiagnostics( srv, doc )
+    CompilerDiagPublish( srv, doc )
     return JsonNode( )
 end function
 
@@ -186,7 +187,7 @@ private function OnDidSave( byref srv as Server, _
 
     LogInfo( "saved " & DescribeDoc( doc ) )
     srv.SendTrace( "didSave " & UriFileName( uriText ), DescribeDoc( doc ) )
-    PublishDocumentDiagnostics( srv, doc )
+    CompilerDiagPublish( srv, doc )
     return JsonNode( )
 end function
 
@@ -225,6 +226,7 @@ private function OnDidClose( byref srv as Server, _
 
     '' An empty list is what clears the editor's squiggles. Without it they
     '' stay on screen for a file that is no longer open.
+    CompilerDiagForget( uriText )
     ClearDocumentDiagnostics( srv, uriText )
     return JsonNode( )
 end function

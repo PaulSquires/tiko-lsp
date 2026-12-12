@@ -946,13 +946,17 @@ private function CheckSession( byref path as string ) as long
         '' -- formatting -----------------------------------------------------------
         ''
         '' x.bas is `dim shared as long counter / sub Test( ) / counter = 2 /
-        '' end sub`, so exactly one line is in the wrong column.
+        '' end sub`, so exactly one line is in the wrong column. The engine is
+        '' `tiko fmt` (the linked-in front end), which rewrites a changed line
+        '' whole, and adds the final newline the buffer lacks.
         dim as JsonValue edits = fmt_.Root( ).Member( "result" )
-        AssertEqInt( edits.Count( ), 1, "formatting the file produces one edit" )
+        AssertEqInt( edits.Count( ), 2, "formatting the file produces two edits" )
         AssertEqInt( edits.Item( 0 ).Member( "range" ).Member( "start" ).Member( "line" ).AsLongInt( ), 2, _
                      "on the body line" )
-        AssertEqStr( edits.Item( 0 ).Member( "newText" ).AsString( ), "    ", _
-                     "inserting one level of indentation" )
+        AssertEqStr( edits.Item( 0 ).Member( "newText" ).AsString( ), "    counter = 2", _
+                     "indented one level" )
+        AssertEqStr( edits.Item( 1 ).Member( "newText" ).AsString( ), !"\n", _
+                     "and the final newline" )
     end scope
 
     '' -- 31..34. A FILE CHANGES BEHIND THE EDITOR'S BACK -------------------------

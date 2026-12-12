@@ -1,0 +1,410 @@
+'' ############################################################################
+''  analysis/frontend.tiko -- tiko's own front end, linked in (frontend.ti)
+''
+''  The records below MIRROR tiko-lang's src/api/tikoparser.ti, version 6. The
+''  library's strings are UTF-16 on every OS -- it reads and writes uint16, not
+''  the host's wchar_t -- so they are ushort here and no wstring is involved.
+'' ############################################################################
+
+#import "std/containers"
+#include once "frontend.ti"
+
+'' The archive's own system dependencies: the compiler's package fetcher (std/net)
+'' and its TLS sit inside it, and a static archive carries no #inclib of its own.
+#ifdef TIKO_OS_WINDOWS
+    #inclib "secur32"
+    #inclib "crypt32"
+    #inclib "ncrypt"
+    #inclib "iphlpapi"
+    #inclib "ws2_32"
+#endif
+
+const FE_TKP_VERSION     = 6
+const FE_FLAG_MODULE_ROOT = 1
+const FE_FLAG_REFS        = 2
+const FE_E_REFUSED        = -3
+
+type TKP_SYMBOL_
+    kind         as long
+    flags        as long
+    nameOffset   as long
+    typeOffset   as long
+    parentIndex  as long
+    fileIndex    as long
+    lineNum      as long
+    colNum       as long
+    bodyLine     as long
+    bodyEndLine  as long
+    readCount    as long
+    writeCount   as long
+    refFileIndex as long
+    refLine      as long
+end type
+
+type TKP_DIAG_
+    errNum      as long
+    fileIndex   as long
+    lineNum     as long
+    textOffset  as long
+end type
+
+type TKP_DIAG_EX_
+    severity       as long
+    lineNum        as long
+    colNum         as long
+    endLine        as long
+    endCol         as long
+    noteFileIndex  as long
+    noteLine       as long
+    noteCol        as long
+    noteTextOffset as long
+end type
+
+type TKP_REF_
+    symbolIndex as long
+    fileIndex   as long
+    lineNum     as long
+    colNum      as long
+    length      as long
+    flags       as long
+end type
+
+type TKP_RESULT_
+    version     as long
+    symbolCount as long
+    symbols     as TKP_SYMBOL_ ptr
+    fileCount   as long
+    fileOffsets as long ptr
+    diagCount   as long
+    diags       as TKP_DIAG_ ptr
+    poolChars   as long
+    stringPool  as ushort ptr
+    diagEx      as TKP_DIAG_EX_ ptr
+    refCount    as long
+    refs        as TKP_REF_ ptr
+end type
+
+type TKP_OPTIONS_
+    version      as long
+    flags        as long
+    includeCount as long
+    includePaths as ushort ptr ptr
+    defineCount  as long
+    defines      as ushort ptr ptr
+    pkgDir       as ushort ptr
+    overlayCount as long
+    overlayPaths as ushort ptr ptr
+    overlayTexts as zstring ptr ptr
+end type
+
+type TKP_FMT_OPTIONS_
+    version      as long
+    indent       as long
+    useTabs      as long
+    keywordCase  as long
+end type
+
+extern "C"
+    declare function FeTikoParserVersion cdecl alias "TIKOPARSER_VERSION" ( ) as long
+    declare function FeTikoParserScan cdecl alias "TIKOPARSER_SCAN" ( byval file as ushort ptr, _
+        byval options as TKP_OPTIONS_ ptr, byval ppResult as TKP_RESULT_ ptr ptr ) as long
+    declare function FeTikoParserScanText cdecl alias "TIKOPARSER_SCAN_TEXT" ( byval text as zstring ptr, _
+        byval name_ as ushort ptr, byval options as TKP_OPTIONS_ ptr, byval ppResult as TKP_RESULT_ ptr ptr ) as long
+    declare sub FeTikoParserFree cdecl alias "TIKOPARSER_FREE" ( byval pResult as TKP_RESULT_ ptr )
+    declare function FeTikoParserFormat cdecl alias "TIKOPARSER_FORMAT" ( byval text as zstring ptr, _
+        byval options as TKP_FMT_OPTIONS_ ptr, byval ppszOut as zstring ptr ptr, byval pLine as long ptr ) as long
+    declare sub FeTikoParserFreeText cdecl alias "TIKOPARSER_FREE_TEXT" ( byval psz as zstring ptr )
+end extern
+
+dim shared as any ptr g_feMutex
+
+'' Before main( ), so no two threads can create it at once.
+private sub InitFrontEndMutex constructor
+    g_feMutex = mutexcreate( )
+end sub
+
+function FrontEndVersion( ) as int32
+    return FeTikoParserVersion( )
+end function
+
+function FrontEndAvailable( ) as boolean
+    return FeTikoParserVersion( ) = FE_TKP_VERSION
+end function
+
+'' ---- UTF-16, the library's strings ------------------------------------------
+
+type U16Buf_ as containers.Array( of ushort )
+
+'' Appends s, UTF-8, to buf as NUL-terminated UTF-16; returns where it starts.
+private function PushU16_( byref buf as U16Buf_, byref s as string ) as int32
+    dim as int32 at = buf.Count( )
+    dim as int32 i = 0, n = len( s )
+    while i < n
+        dim as uint32 c = s[i], extra = 0
+        if c >= &hF0 then
+            c and= &h07 : extra = 3
+        elseif c >= &hE0 then
+            c and= &h0F : extra = 2
+        elseif c >= &hC0 then
+            c and= &h1F : extra = 1
+        end if
+        i += 1
+        for k as int32 = 1 to extra
+            if i < n then c = (c shl 6) or (s[i] and &h3F)
+            i += 1
+        next
+        dim as ushort unit
+        if c >= &h10000 then
+            c -= &h10000
+            unit = &hD800 or (c shr 10) : buf.Push( unit )
+            unit = &hDC00 or (c and &h3FF) : buf.Push( unit )
+        else
+            unit = c : buf.Push( unit )
+        end if
+    wend
+    dim as ushort nul = 0
+    buf.Push( nul )
+    return at
+end function
+
+'' The UTF-16 at p, to its NUL, as UTF-8.
+private function FromU16_( byval p as ushort ptr ) as string
+    if p = 0 then return ""
+    dim as string u8
+    dim as int32 i = 0
+    while p[i] <> 0
+        dim as uint32 c = p[i]
+        i += 1
+        if (c >= &hD800) andalso (c <= &hDBFF) andalso (p[i] >= &hDC00) andalso (p[i] <= &hDFFF) then
+            c = &h10000 + ((c - &hD800) shl 10) + (p[i] - &hDC00)
+            i += 1
+        end if
+        if c < &h80 then
+            u8 &= chr( c )
+        elseif c < &h800 then
+            u8 &= chr( &hC0 or (c shr 6), &h80 or (c and &h3F) )
+        elseif c < &h10000 then
+            u8 &= chr( &hE0 or (c shr 12), &h80 or ((c shr 6) and &h3F), &h80 or (c and &h3F) )
+        else
+            u8 &= chr( &hF0 or (c shr 18), &h80 or ((c shr 12) and &h3F), &h80 or ((c shr 6) and &h3F), &h80 or (c and &h3F) )
+        end if
+    wend
+    return u8
+end function
+
+private function Pool_( byval r as TKP_RESULT_ ptr, byval off as long ) as string
+    if (off < 0) orelse (off >= r->poolChars) then return ""
+    return FromU16_( @r->stringPool[off] )
+end function
+
+private function FileName_( byval r as TKP_RESULT_ ptr, byval fi as long ) as string
+    if (fi < 0) orelse (fi >= r->fileCount) then return ""
+    return Pool_( r, r->fileOffsets[fi] )
+end function
+
+'' The library's severity (1 note, 2 warning, 3 error) as LSP's.
+private function LspSeverity_( byval s as long ) as int32
+    select case s
+    case 3 : return 1
+    case 2 : return 2
+    end select
+    return 3
+end function
+
+'' ---- the calls ----------------------------------------------------------------
+
+function FrontEndScan( byref rq as FeScanRequest, byref res as FeScanResult ) as boolean
+    res.Diags.Clear( ) : res.Symbols.Clear( ) : res.Refs.Clear( ) : res.Files.Clear( )
+    res.Millis = 0
+    if FrontEndAvailable( ) = false then return false
+
+    '' Every string the options point at lives in ONE buffer, built first and only
+    '' then pointed into, so no pointer outlives a reallocation.
+    dim as U16Buf_ buf
+    dim as int32 pathAt = PushU16_( buf, rq.Path )
+    dim as containers.Array( of int32 ) incAt, ovAt
+    for i as int32 = 0 to rq.IncludeDirs.Count( ) - 1
+        incAt.Push( PushU16_( buf, rq.IncludeDirs[i] ) )
+    next
+    for i as int32 = 0 to rq.OverlayPaths.Count( ) - 1
+        ovAt.Push( PushU16_( buf, rq.OverlayPaths[i] ) )
+    next
+    dim as int32 pkgAt = -1
+    if len( rq.PkgDir ) > 0 then pkgAt = PushU16_( buf, rq.PkgDir )
+
+    dim as ushort ptr base_ = @buf[0]
+    dim as containers.Array( of ushort ptr ) incPtrs, ovPtrs
+    dim as containers.Array( of zstring ptr ) ovTexts
+    for i as int32 = 0 to incAt.Count( ) - 1
+        incPtrs.Push( base_ + incAt[i] )
+    next
+    for i as int32 = 0 to ovAt.Count( ) - 1
+        ovPtrs.Push( base_ + ovAt[i] )
+        ovTexts.Push( cast( zstring ptr, strptr( rq.OverlayTexts[i] ) ) )
+    next
+
+    dim as TKP_OPTIONS_ o
+    o.version = FE_TKP_VERSION
+    o.flags = FE_FLAG_MODULE_ROOT
+    if rq.WantRefs then o.flags or= FE_FLAG_REFS
+    if incPtrs.Count( ) > 0 then
+        o.includeCount = incPtrs.Count( )
+        o.includePaths = @incPtrs[0]
+    end if
+    if pkgAt >= 0 then o.pkgDir = base_ + pkgAt
+    if ovPtrs.Count( ) > 0 then
+        o.overlayCount = ovPtrs.Count( )
+        o.overlayPaths = @ovPtrs[0]
+        o.overlayTexts = @ovTexts[0]
+    end if
+
+    dim as double t0 = timer( )
+    dim as TKP_RESULT_ ptr r = 0
+    dim as long rc
+    mutexlock( g_feMutex )
+    if rq.HasText then
+        rc = FeTikoParserScanText( cast( zstring ptr, strptr( rq.Text ) ), base_ + pathAt, @o, @r )
+    else
+        rc = FeTikoParserScan( base_ + pathAt, @o, @r )
+    end if
+    if (rc <> 0) orelse (r = 0) then
+        mutexunlock( g_feMutex )
+        return false
+    end if
+
+    for i as int32 = 0 to r->fileCount - 1
+        res.Files.Push( FileName_( r, i ) )
+    next
+    for i as int32 = 0 to r->symbolCount - 1
+        dim as TKP_SYMBOL_ ptr s = @r->symbols[i]
+        dim as FeSymbol fs
+        fs.Name = Pool_( r, s->nameOffset )
+        fs.Kind = s->kind
+        fs.Path = FileName_( r, s->fileIndex )
+        fs.Line = s->lineNum
+        fs.Col = s->colNum
+        fs.Parent = s->parentIndex
+        res.Symbols.Push( fs )
+    next
+    for i as int32 = 0 to r->diagCount - 1
+        dim as TKP_DIAG_ ptr d = @r->diags[i]
+        dim as FeDiag fd
+        fd.Code_ = "TKO" & right( "0000" & d->errNum, 4 )
+        fd.Path = FileName_( r, d->fileIndex )
+        fd.Line = d->lineNum
+        fd.Message = Pool_( r, d->textOffset )
+        fd.Severity = 1
+        if r->diagEx <> 0 then
+            dim as TKP_DIAG_EX_ ptr x = @r->diagEx[i]
+            fd.Severity = LspSeverity_( x->severity )
+            if x->lineNum > 0 then fd.Line = x->lineNum
+            fd.Col = x->colNum
+            fd.EndLine = x->endLine
+            fd.EndCol = x->endCol
+            if x->noteFileIndex >= 0 then
+                fd.NotePath = FileName_( r, x->noteFileIndex )
+                fd.NoteLine = x->noteLine
+                fd.NoteCol = x->noteCol
+                fd.NoteText = Pool_( r, x->noteTextOffset )
+            end if
+        end if
+        res.Diags.Push( fd )
+    next
+    if r->refs <> 0 then
+        for i as int32 = 0 to r->refCount - 1
+            dim as TKP_REF_ ptr x = @r->refs[i]
+            dim as FeRef fr
+            fr.Sym = x->symbolIndex
+            fr.Path = FileName_( r, x->fileIndex )
+            fr.Line = x->lineNum
+            fr.Col = x->colNum
+            fr.Length = x->length
+            fr.IsWrite = (x->flags and 1) <> 0
+            res.Refs.Push( fr )
+        next
+    end if
+    FeTikoParserFree( r )
+    mutexunlock( g_feMutex )
+    res.Millis = int( (timer( ) - t0) * 1000 )
+    return true
+end function
+
+function FrontEndFormat( byref text_ as string, byval indent as int32, byval useTabs as boolean, _
+                         byval keywordCase as int32, byref outp as string, _
+                         byref why as string, byref whyLine as int32 ) as int32
+    outp = "" : why = "" : whyLine = 0
+    if FrontEndAvailable( ) = false then return -1
+    dim as TKP_FMT_OPTIONS_ o
+    o.version = FE_TKP_VERSION
+    o.indent = iif( (indent >= 1) andalso (indent <= 16), indent, 4 )
+    o.useTabs = iif( useTabs, 1, 0 )
+    o.keywordCase = keywordCase
+    dim as zstring ptr z = 0
+    dim as long ln = 0
+    dim as string src = text_
+    mutexlock( g_feMutex )
+    dim as long rc = FeTikoParserFormat( cast( zstring ptr, strptr( src ) ), @o, @z, @ln )
+    dim as string got = ""
+    if z <> 0 then got = *z
+    FeTikoParserFreeText( z )
+    mutexunlock( g_feMutex )
+    if rc = 0 then
+        outp = got
+        return 0
+    end if
+    if rc = FE_E_REFUSED then
+        why = got
+        whyLine = ln
+        return 1
+    end if
+    return -1
+end function
+
+'' ---- positions and paths ----------------------------------------------------
+
+function FePathKey( byref path_ as string ) as string
+    dim as string k = path_
+    for i as int32 = 0 to len( k ) - 1
+        if k[i] = asc( "\" ) then k[i] = asc( "/" )
+    next
+#ifdef TIKO_OS_WINDOWS
+    k = lcase( k )
+#endif
+    return k
+end function
+
+function FeOffsetOf( byref text_ as string, byval lineNo as int32, byval byteCol as int32 ) as int32
+    if lineNo < 1 then return -1
+    dim as int32 ln = 1, i = 0, n = len( text_ )
+    while (ln < lineNo) andalso (i < n)
+        if text_[i] = 10 then ln += 1
+        i += 1
+    wend
+    if ln < lineNo then return -1
+    dim as int32 c = iif( byteCol < 1, 1, byteCol )
+    '' Clamp to the line's end.
+    dim as int32 e = i
+    while (e < n) andalso (text_[e] <> 10) andalso (text_[e] <> 13)
+        e += 1
+    wend
+    if i + c - 1 > e then return e
+    return i + c - 1
+end function
+
+function FeUtf16Col( byref text_ as string, byval lineNo as int32, byval byteCol as int32 ) as int32
+    dim as int32 at = FeOffsetOf( text_, lineNo, byteCol )
+    if at < 0 then return 0
+    dim as int32 st = at
+    while (st > 0) andalso (text_[st - 1] <> 10)
+        st -= 1
+    wend
+    '' UTF-16 units of the bytes before it: a lead byte of 4 is two units, a
+    '' continuation byte none.
+    dim as int32 u = 0
+    for i as int32 = st to at - 1
+        dim as ubyte b = text_[i]
+        if (b and &hC0) = &h80 then continue for
+        u += iif( b >= &hF0, 2, 1 )
+    next
+    return u
+end function

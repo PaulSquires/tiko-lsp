@@ -1,0 +1,104 @@
+'' ############################################################################
+''  analysis/frontend.ti -- tiko's own front end, linked in
+''
+''  The compiler's parser library (tiko-lang src/api, contract tikoparser.ti
+''  version 6) is LINKED INTO this server: bin/parser_<os>_<arch>.a, which
+''  `build/build.sh Release --lib` makes in tiko-lang. A scan runs the whole
+''  front end -- preprocessor, parser, resolve, check, sem -- exactly as
+''  `tiko check` does, so a type error is drawn as the user types, and every
+''  use of a name is reported as the compiler RESOLVED it.
+''
+''  THE ARCHIVE MUST BE BUILT BY THE tiko THAT BUILDS THIS SERVER: it carries
+''  that compiler's std module objects, and at the link each std module is one
+''  copy. The version is still checked at run time: an archive of another
+''  contract leaves FrontEndAvailable false and the server works as before.
+''
+''  THREADING: the library takes one call at a time. Every call here holds one
+''  mutex, so the diagnostics worker and a references request on the message
+''  loop simply queue.
+''
+''  Positions here are the library's: 1-based lines and 1-based BYTE columns.
+''  Turning them into LSP's 0-based UTF-16 positions is the caller's job,
+''  because only the caller has the text.
+'' ############################################################################
+
+#pragma once
+
+
+type FeStrArray as containers.Array( of string )
+
+type FeDiag
+    Code_      as string     '' "TKO0653"
+    Severity   as int32      '' LSP's: 1 error, 2 warning, 3 information
+    Path       as string     '' "" when the diagnostic has no location
+    Line       as int32      '' physical, 1-based; 0 = unknown
+    Col        as int32      '' byte column, 1-based; 0 = unknown
+    EndLine    as int32      '' where the range's LAST TOKEN STARTS
+    EndCol     as int32
+    Message    as string
+    NotePath   as string     '' the first note ('declared here'); "" = none
+    NoteLine   as int32
+    NoteCol    as int32
+    NoteText   as string
+end type
+
+type FeSymbol
+    Name       as string
+    Kind       as int32      '' TKP_KIND: 1 sub, 2 function, 3 param, 4 type, ... 13 namespace
+    Path       as string
+    Line       as int32
+    Col        as int32
+    Parent     as int32      '' index into Symbols, or -1
+end type
+
+type FeRef
+    Sym        as int32      '' index into Symbols
+    Path       as string
+    Line       as int32
+    Col        as int32
+    Length     as int32      '' bytes
+    IsWrite    as boolean
+end type
+
+type FeScanRequest
+    Path         as string        '' the file to scan
+    Text         as string        '' ...and its unsaved text, when HasText
+    HasText      as boolean
+    OverlayPaths as FeStrArray    '' other unsaved buffers, standing in for their files
+    OverlayTexts as FeStrArray
+    IncludeDirs  as FeStrArray
+    PkgDir       as string
+    WantRefs     as boolean
+end type
+
+type FeScanResult
+    Diags        as containers.Array( of FeDiag )
+    Symbols      as containers.Array( of FeSymbol )
+    Refs         as containers.Array( of FeRef )
+    Files        as FeStrArray    '' every file the scan read
+    Millis       as int32
+end type
+
+'' True when the archive linked in speaks contract 6.
+declare function FrontEndAvailable( ) as boolean
+declare function FrontEndVersion( ) as int32
+
+'' One scan. False when the library is unavailable or refused the call.
+declare function FrontEndScan( byref rq as FeScanRequest, byref res as FeScanResult ) as boolean
+
+'' `tiko fmt` over a buffer: 0 formatted (outp), 1 refused (why, whyLine 1-based or 0),
+'' -1 the library is unavailable. keywordCase: 0 keep, 1 lower, 2 upper.
+declare function FrontEndFormat( byref text_ as string, byval indent as int32, byval useTabs as boolean, _
+                                 byval keywordCase as int32, byref outp as string, _
+                                 byref why as string, byref whyLine as int32 ) as int32
+
+'' A path as a key two spellings of one file agree on: separators unified and, on
+'' Windows, case folded.
+declare function FePathKey( byref path_ as string ) as string
+
+'' A 1-based byte column on 1-based line `lineNo` of `text_` as a 0-based UTF-16
+'' character -- LSP's column. A column past the line's end clamps to the end.
+declare function FeUtf16Col( byref text_ as string, byval lineNo as int32, byval byteCol as int32 ) as int32
+
+'' The byte offset of (line, byteCol), both 1-based; -1 when the line does not exist.
+declare function FeOffsetOf( byref text_ as string, byval lineNo as int32, byval byteCol as int32 ) as int32

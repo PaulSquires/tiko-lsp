@@ -1,0 +1,38 @@
+'' ############################################################################
+''  analysis/resolvedrefs.ti -- every use of ONE symbol, as the compiler resolved it
+''
+''  References and rename ask the linked-in front end (frontend.ti) with refs on:
+''  the scan reports each use of a name WITH the declaration it bound to, so two
+''  members called `Count` of two types are two symbols, and a local `count`
+''  five files away is not this one.
+''
+''  A SYMBOL'S IDENTITY is its declaration: file, line, column and name. Record
+''  indices are not compared -- a generic's instance member is its own record,
+''  declared where the generic member is -- and neither are scans: other roots
+''  that mention the name are scanned too, and their uses join by declaration.
+''
+''  When this cannot answer -- the front end is not linked in, the file does not
+''  scan, the cursor is on a name a macro made -- the caller falls back to the
+''  name match it always had, and says so in the log.
+'' ############################################################################
+
+#pragma once
+
+#include once "../lsp/dispatcher.ti"
+
+type ResolvedOcc
+    Uri      as string
+    Path     as string
+    Line     as int32      '' LSP: 0-based
+    Ch       as int32      '' LSP: UTF-16
+    EndCh    as int32
+    IsDecl   as boolean
+    IsWrite  as boolean
+end type
+type ResolvedOccs as containers.Array( of ResolvedOcc )
+
+'' Every occurrence of the symbol at byte `offset` of `doc`. `name_` is its name as
+'' declared. False, with `why`, when the compiler cannot say.
+declare function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, _
+                                     byval offset as long, byref name_ as string, _
+                                     byref occ as ResolvedOccs, byref why as string ) as boolean

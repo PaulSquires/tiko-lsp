@@ -1,0 +1,83 @@
+'' ############################################################################
+''  tests/test_frontend.tiko -- tiko's front end, linked in (analysis/frontend)
+''
+''  What the server's three compiler-backed features stand on, checked at the
+''  library boundary: a type error with its code, position and severity (the
+''  editor's squiggle, REPORT-0.2.1 C3); two members called `Count` of two
+''  types told apart by their declarations (references and rename); and
+''  `tiko fmt` over a buffer, with its refusal.
+''
+''  Build: build\_run_tests.bat  (or build/_run_tests.sh) -- it links the parser
+''  archive, as the server does.
+'' ############################################################################
+
+#import "std/containers"
+#include once "assert.ti"
+#include once "../src/analysis/frontend.ti"
+
+const LF = chr( 10 )
+
+private function Scan_( byref name_ as string, byref text_ as string, byval refs as boolean, _
+                        byref res as FeScanResult ) as boolean
+    dim as FeScanRequest rq
+    rq.Path = name_
+    rq.Text = text_
+    rq.HasText = true
+    rq.WantRefs = refs
+    return FrontEndScan( rq, res )
+end function
+
+TestGroup( "the library" )
+AssertTrue( FrontEndAvailable( ), "the archive linked in speaks contract 6" )
+AssertEqInt( FrontEndVersion( ), 6, "its version" )
+
+TestGroup( "a type error, as the editor draws it" )
+scope
+    '' The report's file: the error the editor never showed until Tiko: Check.
+    dim as string src = "' probe" & LF & "dim a as long = 1" & LF & _
+                        "dim x as long = " & chr( 34 ) & "not a number" & chr( 34 ) & LF & "print x" & LF
+    dim as FeScanResult res
+    AssertTrue( Scan_( "c3probe.tiko", src, false, res ), "the scan runs" )
+    AssertEqInt( res.Diags.Count( ), 1, "one diagnostic" )
+    if res.Diags.Count( ) = 1 then
+        AssertEqStr( res.Diags[0].Code_, "TKO0653", "TKO0653" )
+        AssertEqInt( res.Diags[0].Line, 3, "on line 3" )
+        AssertEqInt( res.Diags[0].Col, 5, "at column 5 (x)" )
+        AssertEqInt( res.Diags[0].Severity, 1, "an error" )
+        AssertContains( res.Diags[0].Message, "initializer", "with the compiler's message" )
+        AssertEqInt( FeUtf16Col( src, 3, res.Diags[0].Col ), 4, "LSP character 4" )
+    end if
+end scope
+
+TestGroup( "two members called Count" )
+scope
+    dim as string src = "type A" & LF & "    Count as long" & LF & "end type" & LF & _
+                        "type B" & LF & "    Count as long" & LF & "end type" & LF & _
+                        "dim a as A" & LF & "dim b as B" & LF & _
+                        "a.Count = 1" & LF & "b.Count = 2" & LF & "print a.Count + b.Count" & LF
+    dim as FeScanResult res
+    AssertTrue( Scan_( "c3refs.tiko", src, true, res ), "the scan runs, with refs" )
+    '' Which declaration each 'Count' use binds to: line of the field.
+    dim as string got = ""
+    for i as int32 = 0 to res.Refs.Count( ) - 1
+        dim byref as FeRef r = res.Refs[i]
+        if (r.Sym < 0) orelse (lcase( res.Symbols[r.Sym].Name ) <> "count") then continue for
+        got &= r.Line & ":" & r.Col & "->" & res.Symbols[r.Sym].Line & iif( r.IsWrite, "w", "" ) & " "
+    next
+    AssertEqStr( got, "9:3->2w 10:3->5w 11:9->2 11:19->5 ", "each use binds its own type's field" )
+end scope
+
+TestGroup( "tiko fmt over a buffer" )
+scope
+    dim as string outp, why
+    dim as int32 whyLine
+    dim as int32 rc = FrontEndFormat( "sub S( )" & LF & "print 1+2" & LF & "end sub" & LF, 4, false, 1, _
+                                      outp, why, whyLine )
+    AssertEqInt( rc, 0, "formats" )
+    AssertEqStr( outp, "sub S( )" & LF & "    print 1 + 2" & LF & "end sub" & LF, "indented and spaced" )
+    rc = FrontEndFormat( "sub S( )" & LF & "if 1 then" & LF & "end sub" & LF, 4, false, 1, outp, why, whyLine )
+    AssertEqInt( rc, 1, "refuses a block that does not close" )
+    AssertEqInt( whyLine, 3, "at the line that says so" )
+end scope
+
+end TestSummary( "frontend" )

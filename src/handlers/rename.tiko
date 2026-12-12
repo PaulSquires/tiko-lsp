@@ -25,6 +25,13 @@
 ''      server can tell those apart, so it does not pretend to: it says why,
 ''      and the user can do it by hand knowing what is involved.
 ''
+''  BUT FIRST, THE COMPILER: when tiko's front end is linked in
+''  (analysis/resolvedrefs), the edit set is every use of the ONE symbol under
+''  the cursor as the compiler resolved it -- exact for a field, a procedure or
+''  a type as well as for a local, and nothing else of the same name is
+''  touched. Refused only when a use lies outside the workspace. The two modes
+''  above remain for when the compiler cannot answer.
+''
 ''  prepareRename gives the same verdict BEFORE the editor asks for a new
 ''  name, which is the whole reason that request exists.
 '' ############################################################################
@@ -37,6 +44,7 @@
 #include once "../workspace/workspace.ti"
 #include once "../utils/logging.ti"
 #include once "../utils/uri.ti"
+#include once "../analysis/resolvedrefs.ti"
 
 '' A rename that touches more than this is not something to verify by eye, and
 '' a truncated rename is CORRUPTION -- so the limit refuses rather than trims.
@@ -222,6 +230,34 @@ function RenameRefusal( byref srv as Server, byval doc as TextDocumentPtr, _
     return ""
 end function
 
+'' The compiler's edit set. False when it cannot answer (fall back); true with
+'' `refusal` set when it can, and a use is not the workspace's to edit.
+private function ResolvedRename_( byref srv as Server, byval doc as TextDocumentPtr, _
+                                  byval offset as long, byref occ as ResolvedOccs, _
+                                  byref refusal as string ) as boolean
+    refusal = ""
+    dim as long tokIdx = TokenIndexAt( doc->Tokens( ), offset )
+    if( tokIdx < 0 ) then return false
+    if( doc->Tokens( )[tokIdx].Kind <> TK_IDENT ) then return false
+    dim as string symName, why
+    if( ResolveOccurrences( srv, doc, offset, symName, occ, why ) = false ) then
+        LogDebug( "rename by name: " & why )
+        return false
+    end if
+    if( occ.Count( ) = 0 ) then return false
+    EnsureWorkspaceIndex( srv )
+    for i as long = 0 to occ.Count( ) - 1
+        if( srv.Documents.Find( occ[i].Uri ) <> 0 ) then continue for
+        dim as long f = srv.Index->IndexOfUri( occ[i].Uri )
+        if( f >= 0 andalso srv.Index->IsExternal( f ) = false ) then continue for
+        refusal = "'" & symName & "' is " & iif( occ[i].IsDecl, "declared", "used" ) & " in " & _
+                  UriFileName( occ[i].Uri ) & ", outside the workspace -- renaming it would " & _
+                  "mean editing that file"
+        exit for
+    next
+    return true
+end function
+
 '' ----------------------------------------------------------------------------
 ''  prepareRename
 '' ----------------------------------------------------------------------------
@@ -241,7 +277,11 @@ private function OnPrepareRename( byref srv as Server, _
 
     dim as string lowerName
     dim as long scopeStart, scopeEnd
-    dim as string refusal = RenameRefusal( srv, doc, offset, lowerName, scopeStart, scopeEnd )
+    dim as string refusal
+    dim as ResolvedOccs occ
+    if( ResolvedRename_( srv, doc, offset, occ, refusal ) = false ) then
+        refusal = RenameRefusal( srv, doc, offset, lowerName, scopeStart, scopeEnd )
+    end if
 
     '' An ERROR, not a null result: a null makes the editor say "cannot be
     '' renamed" with no reason, and the reason is the useful part.
@@ -338,6 +378,77 @@ private function OnRename( byref srv as Server, _
     dim as long lineNo = clng( posVal.Member( "line"      ).AsLongInt( 0 ) )
     dim as long charNo = clng( posVal.Member( "character" ).AsLongInt( 0 ) )
     dim as long offset = clng( doc->PositionToOffset( lineNo, charNo ) )
+
+    '' -- the compiler's edit set, when it can give one ---------------------------
+    scope
+        dim as ResolvedOccs occ
+        dim as string refusal
+        if( ResolvedRename_( srv, doc, offset, occ, refusal ) ) then
+            if( len(refusal) > 0 ) then
+                err_.SetErr( RPC_REQUEST_FAILED, refusal )
+                return JsonNode( )
+            end if
+            if( occ.Count( ) > MAX_RENAME_EDITS ) then
+                err_.SetErr( RPC_REQUEST_FAILED, "'" & newName & "' would take " & occ.Count( ) & _
+                             " edits -- more than this server will rewrite in one edit" )
+                return JsonNode( )
+            end if
+            dim as JsonNode changes  = rb.NewObject( )
+            dim as JsonNode docChges = rb.NewArray( )
+            dim as containers.Array( of string ) done_
+            for i as long = 0 to occ.Count( ) - 1
+                dim as string u = occ[i].Uri
+                dim as boolean was = false
+                for k as long = 0 to done_.Count( ) - 1
+                    if( done_[k] = u ) then was = true : exit for
+                next
+                if( was ) then continue for
+                done_.Push( u )
+                dim as JsonNode editList = rb.NewArray( )
+                for j as long = i to occ.Count( ) - 1
+                    if( occ[j].Uri <> u ) then continue for
+                    dim as JsonNode start_ = rb.NewObject( )
+                    rb.SetInt( start_, "line", occ[j].Line )
+                    rb.SetInt( start_, "character", occ[j].Ch )
+                    dim as JsonNode end_ = rb.NewObject( )
+                    rb.SetInt( end_, "line", occ[j].Line )
+                    rb.SetInt( end_, "character", occ[j].EndCh )
+                    dim as JsonNode range_ = rb.NewObject( )
+                    rb.SetNode( range_, "start", start_ )
+                    rb.SetNode( range_, "end", end_ )
+                    dim as JsonNode edit_ = rb.NewObject( )
+                    rb.SetNode( edit_, "range", range_ )
+                    rb.SetStr ( edit_, "newText", newName )
+                    rb.PushNode( editList, edit_ )
+                next
+                if( srv.SupportsDocumentChanges ) then
+                    dim as JsonNode ident = rb.NewObject( )
+                    rb.SetStr( ident, "uri", u )
+                    dim as TextDocumentPtr od = srv.Documents.Find( u )
+                    if( od <> 0 ) then
+                        rb.SetInt( ident, "version", od->Version( ) )
+                    else
+                        rb.SetNull( ident, "version" )
+                    end if
+                    dim as JsonNode entry = rb.NewObject( )
+                    rb.SetNode( entry, "textDocument", ident )
+                    rb.SetNode( entry, "edits", editList )
+                    rb.PushNode( docChges, entry )
+                else
+                    rb.SetNode( changes, u, editList )
+                end if
+            next
+            LogDebug( "rename (resolved) -> '" & newName & "': " & occ.Count( ) & " edit(s) in " & _
+                      done_.Count( ) & " file(s)" )
+            dim as JsonNode result_ = rb.NewObject( )
+            if( srv.SupportsDocumentChanges ) then
+                rb.SetNode( result_, "documentChanges", docChges )
+            else
+                rb.SetNode( result_, "changes", changes )
+            end if
+            return result_
+        end if
+    end scope
 
     dim as string lowerName
     dim as long scopeStart, scopeEnd

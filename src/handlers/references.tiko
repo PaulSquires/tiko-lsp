@@ -6,10 +6,11 @@
 ''  all references" is a deliberate action a user waits a moment for -- unlike
 ''  completion, which runs on every keystroke.
 ''
-''  BY NAME, not by symbol identity. Every `Count` in the workspace matches,
-''  whichever type it belongs to. That is what a name-based index can honestly
-''  do; telling two members called `Count` apart needs the type system, and
-''  saying so is better than quietly returning half the answers.
+''  BY SYMBOL, when tiko's front end is linked in (analysis/resolvedrefs): the
+''  compiler resolves every use, so two members called `Count` of two types are
+''  two symbols. BY NAME otherwise -- no front end, a file that does not scan, a
+''  name a macro made: every `Count` in the workspace matches, whichever type it
+''  belongs to, which is what a name-based index can honestly do.
 '' ############################################################################
 
 #import "std/containers"
@@ -18,6 +19,7 @@
 #include once "../workspace/workspace.ti"
 #include once "../utils/logging.ti"
 #include once "../utils/uri.ti"
+#include once "../analysis/resolvedrefs.ti"
 
 '' A cap, so a search for a name like `i` cannot produce a response an editor
 '' has to render for a minute.
@@ -107,6 +109,39 @@ private function OnReferences( byref srv as Server, _
     if( doc->Tokens( )[tokIdx].Kind <> TK_IDENT ) then return rb.NewArray( )
 
     dim as string lowerName = lcase( TokenText( doc->Text( ), doc->Tokens( )[tokIdx] ) )
+
+    '' -- by symbol, as the compiler resolved it ---------------------------------
+    scope
+        dim as ResolvedOccs occ
+        dim as string symName, why
+        dim as double t0 = timer( )
+        if( ResolveOccurrences( srv, doc, offset, symName, occ, why ) ) then
+            dim as JsonNode list_ = rb.NewArray( )
+            dim as long total = 0
+            for i as long = 0 to occ.Count( ) - 1
+                if( total >= MAX_REFERENCES ) then exit for
+                if( occ[i].IsDecl andalso (includeDecl = false) ) then continue for
+                dim as JsonNode start_ = rb.NewObject( )
+                rb.SetInt( start_, "line", occ[i].Line )
+                rb.SetInt( start_, "character", occ[i].Ch )
+                dim as JsonNode end_ = rb.NewObject( )
+                rb.SetInt( end_, "line", occ[i].Line )
+                rb.SetInt( end_, "character", occ[i].EndCh )
+                dim as JsonNode range_ = rb.NewObject( )
+                rb.SetNode( range_, "start", start_ )
+                rb.SetNode( range_, "end", end_ )
+                dim as JsonNode locNode = rb.NewObject( )
+                rb.SetStr ( locNode, "uri", occ[i].Uri )
+                rb.SetNode( locNode, "range", range_ )
+                rb.PushNode( list_, locNode )
+                total += 1
+            next
+            LogDebug( "references for '" & symName & "' (resolved): " & total & ", " & _
+                      int( (timer( ) - t0) * 1000 ) & " ms" )
+            return list_
+        end if
+        LogDebug( "references for '" & lowerName & "' by name: " & why )
+    end scope
 
     '' "Find all references" means all of them, so this is one of the four
     '' requests that waits for the workspace scan.

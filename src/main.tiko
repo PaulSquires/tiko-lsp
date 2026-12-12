@@ -38,6 +38,7 @@
 #include once "handlers/watched_files.ti"
 #include once "handlers/tiko_metadata.ti"
 #include once "workspace/index_builder.ti"
+#include once "analysis/compilerdiag.ti"
 
 using strings
 
@@ -182,7 +183,7 @@ private function RunServer( ) as long
                 '' how a crashed or killed client looks, and the specification
                 '' treats it as an error exit.
                 LogWarn( "stdin closed without an exit notification" )
-                ShutdownIndexBuilder( )
+                CompilerDiagShutdown( ) : ShutdownIndexBuilder( )
                 if( srv.ShutdownReceived( ) ) then return 0
                 return 1
 
@@ -191,7 +192,7 @@ private function RunServer( ) as long
                 '' to a message boundary; there is nothing to resynchronise
                 '' to, so the only honest response is to stop.
                 LogError( "transport error: " & tp.ErrorText( ) )
-                ShutdownIndexBuilder( )
+                CompilerDiagShutdown( ) : ShutdownIndexBuilder( )
                 return 1
         end select
     loop
@@ -200,7 +201,7 @@ private function RunServer( ) as long
     '' walking a directory when the process tears down is how an orderly
     '' shutdown turns into a crash report -- and it would be one the user sees
     '' AFTER asking the editor to quit, which is the worst time to see one.
-    ShutdownIndexBuilder( )
+    CompilerDiagShutdown( ) : ShutdownIndexBuilder( )
     return srv.ExitCode( )
 end function
 
