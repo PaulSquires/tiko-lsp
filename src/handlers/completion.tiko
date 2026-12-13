@@ -573,6 +573,7 @@ private function OnCompletion( byref srv as Server, _
             end if
         end if
     end if
+    if( ctx.Arm ) then KeepVariants( items )
 
     dim as JsonNode list_ = rb.NewArray( )
 

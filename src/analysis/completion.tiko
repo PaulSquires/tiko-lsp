@@ -173,6 +173,76 @@ private function IsTypeAs_( byref text_ as string, byref tokens as TokenArray, _
     return true
 end function
 
+'' The first token of the statement holding token `i`.
+private function StmtStart_( byref tokens as TokenArray, byval i as long ) as long
+    dim as long j = i
+    while( j > 0 )
+        dim as TokenKind k = tokens[j - 1].Kind
+        if( k = TK_EOL orelse k = TK_COLON ) then exit while
+        j -= 1
+    wend
+    return j
+end function
+
+'' A MATCH ARM'S PATTERN: the caret just past `case `, or on the word straight after it, and
+'' that `case` an arm of a `match` statement, not a `select case`. The subject -- a name, or
+'' a dotted chain of names -- becomes ctx's member base. Walks back a statement at a time,
+'' skipping nested blocks of either kind by their `end`.
+private function MatchArm_( byref text_ as string, byref tokens as TokenArray, _
+                            byval i as long, byval offset as long, byref ctx as CompletionContext ) as boolean
+    dim as long s = StmtStart_( tokens, i )
+    if( tokens[s].Kind <> TK_KEYWORD orelse tokens[s].Kw <> KW_CASE ) then return false
+    if( i = s ) then
+        if( offset <= tokens[s].Start_ + tokens[s].Length_ ) then return false
+    elseif( i = s + 1 ) then
+        if( tokens[i].Kind <> TK_IDENT andalso tokens[i].Kind <> TK_KEYWORD ) then return false
+        if( offset > tokens[i].Start_ + tokens[i].Length_ ) then return false
+        ctx.Prefix = lcase( mid( text_, tokens[i].Start_ + 1, offset - tokens[i].Start_ ) )
+    else
+        return false
+    end if
+
+    dim as long depth = 0
+    dim as long j = s - 1
+    while( j > 0 )
+        dim as long h = StmtStart_( tokens, j )
+        dim as Token ht = tokens[h]
+        dim as string w = lcase( TokenText( text_, ht ) )
+        dim as string w2 = ""
+        if( h + 1 < tokens.Count( ) ) then w2 = lcase( TokenText( text_, tokens[h + 1] ) )
+        if( ht.Kind = TK_KEYWORD andalso ht.Kw = KW_END ) then
+            if( w2 = "match" orelse w2 = "select" ) then depth += 1
+        elseif( w = "match" andalso ht.Kind = TK_IDENT ) then
+            if( depth = 0 ) then
+                '' The subject: name( .name )*, to the end of the line.
+                dim as long k = h + 1
+                if( k >= tokens.Count( ) ) then return false
+                if( tokens[k].Kind <> TK_IDENT ) then return false
+                ctx.BaseName = lcase( TokenText( text_, tokens[k] ) )
+                ctx.BaseOffset = tokens[k].Start_
+                ctx.Chain.Clear( )
+                k += 1
+                while( k + 1 < tokens.Count( ) )
+                    if( IsDot( text_, tokens[k] ) = false orelse tokens[k + 1].Kind <> TK_IDENT ) then exit while
+                    ctx.Chain.Push( lcase( TokenText( text_, tokens[k + 1] ) ) )
+                    k += 2
+                wend
+                ctx.Kind_ = CMPCTX_MEMBER
+                ctx.Arm = true
+                return true
+            end if
+            depth -= 1
+        elseif( ht.Kind = TK_KEYWORD andalso ht.Kw = KW_SELECT ) then
+            if( depth = 0 ) then return false
+            depth -= 1
+        elseif( ht.Kind = TK_KEYWORD andalso ( ht.Kw = KW_SUB orelse ht.Kw = KW_FUNCTION ) ) then
+            if( depth = 0 ) then return false
+        end if
+        j = h - 1
+    wend
+    return false
+end function
+
 function CompletionContextAt( byref text_ as string, byref tokens as TokenArray, _
                               byval offset as long ) as CompletionContext
     dim as CompletionContext ctx
@@ -200,6 +270,9 @@ function CompletionContextAt( byref text_ as string, byref tokens as TokenArray,
         ReadMemberChain( text_, tokens, i, ctx )
         return ctx
     end if
+
+    '' `case |` under `match s`: the subject's variants (MatchArm_).
+    if( MatchArm_( text_, tokens, i, offset, ctx ) ) then return ctx
 
     '' `dim p as |`, `Array( of |`, `Map( of string, |` -- past the `as`, the
     '' `of` or the list's comma, and on its line: a type comes next.
@@ -706,6 +779,7 @@ sub CollectCompletions( byref text_ as string, byref tokens as TokenArray, _
 
         if( base_ >= 0 ) then
             AddMembersOf( syms, items, base_ )
+            if( ctx.Arm ) then KeepVariants( items )
             exit sub
         end if
 
@@ -718,6 +792,7 @@ sub CollectCompletions( byref text_ as string, byref tokens as TokenArray, _
                     AddSymbolItem( items, syms.Items[i], CMPGROUP_MEMBER )
             end select
         next
+        if( ctx.Arm ) then KeepVariants( items )
         exit sub
     end if
 
@@ -824,4 +899,16 @@ sub CollectCompletions( byref text_ as string, byref tokens as TokenArray, _
     for i as long = 0 to words.Count( ) - 1
         AddItem( items, words[i], CMP_KEYWORD, "keyword", "", CMPGROUP_KEYWORD )
     next
+end sub
+
+sub KeepVariants( byref items as CompletionItemArray )
+    dim as CompletionItemArray kept
+    for k as long = 0 to items.Count( ) - 1
+        if( items[k].Kind_ = CMP_ENUMMEMBER ) then kept.Push( items[k] )
+    next
+    items.Clear( )
+    for k as long = 0 to kept.Count( ) - 1
+        items.Push( kept[k] )
+    next
+    AddItem( items, "else", CMP_KEYWORD, "case else", "", CMPGROUP_KEYWORD )
 end sub

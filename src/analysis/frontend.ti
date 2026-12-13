@@ -2,7 +2,7 @@
 ''  analysis/frontend.ti -- tiko's own front end, linked in
 ''
 ''  The compiler's parser library (tiko-lang src/api, contract tikoparser.ti
-''  version 6) is LINKED INTO this server: bin/parser_<os>_<arch>.a, which
+''  version 7) is LINKED INTO this server: bin/parser_<os>_<arch>.a, which
 ''  `build/build.sh Release --lib` makes in tiko-lang. A scan runs the whole
 ''  front end -- preprocessor, parser, resolve, check, sem -- exactly as
 ''  `tiko check` does, so a type error is drawn as the user types, and every
@@ -44,7 +44,8 @@ end type
 
 type FeSymbol
     Name       as string
-    Kind       as int32      '' TKP_KIND: 1 sub, 2 function, 3 param, 4 type, ... 13 namespace
+    Kind       as int32      '' TKP_KIND: 1 sub, 2 function, 3 param, 4 type, ... 13 namespace,
+                             '' 14 sum, 15 variant (contract v7)
     Path       as string
     Line       as int32
     Col        as int32
@@ -79,7 +80,7 @@ type FeScanResult
     Millis       as int32
 end type
 
-'' True when the archive linked in speaks contract 6.
+'' True when the archive linked in speaks contract 7.
 declare function FrontEndAvailable( ) as boolean
 declare function FrontEndVersion( ) as int32
 

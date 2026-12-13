@@ -1098,6 +1098,115 @@ end sub
 '' In the type-first form the LAST identifier before a comma or the end is the
 '' name and everything before it is the type, which is what makes `dim as Foo
 '' bar` come out as bar : Foo rather than the other way round.
+'' AN ENUM'S MEMBERS, several to a line: `Red, Green = 5`, and a sum type's variants,
+'' `Empty, Disk( r as float64 ), Rect( w as int32, h as int32 )`. Each is a SYM_ENUMMEMBER at
+'' its name; a variant's fields are SYM_FIELD children of it, and its detail is its field
+'' list. A line of a sum that declares no member -- `implements IError`, `declare ...` --
+'' starts with a keyword not followed by '(' or '=', and adds nothing.
+private sub AddEnumMembers_( byref st as ParseState, byref text_ as string, _
+                             byref tokens as TokenArray, byref stmt as containers.Array( of long ), _
+                             byval first_ as long )
+    if( st.Symbols_ = 0 ) then exit sub
+    dim as long owner = CurrentScope( st )
+    dim as long n = stmt.Count( )
+    dim as long k = first_
+    while( k < n )
+        '' This member's tokens: k .. e - 1, up to the next comma at depth 0.
+        dim as long e = k
+        dim as long depth = 0
+        while( e < n )
+            select case tokens[ stmt[e] ].Kind
+                case TK_LPAREN, TK_LBRACKET : depth += 1
+                case TK_RPAREN, TK_RBRACKET : depth -= 1
+                case TK_COMMA               : if( depth = 0 ) then exit while
+            end select
+            e += 1
+        wend
+
+        dim as Token h = tokens[ stmt[k] ]
+        dim as boolean hasNext = ( e - k >= 2 )
+        dim as Token nx
+        if( hasNext ) then nx = tokens[ stmt[k + 1] ]
+        dim as boolean named = ( h.Kind = TK_IDENT )
+        if( h.Kind = TK_KEYWORD ) then
+            '' A keyword-named variant, `Circle( r as float64 )`, is qualified-only in tiko
+            '' but still a member.
+            named = ( hasNext = false )
+            if( hasNext ) then named = ( nx.Kind = TK_LPAREN ) orelse ( TokenText( text_, nx ) = "=" )
+        end if
+
+        if( named ) then
+            dim as Token last_ = tokens[ stmt[e - 1] ]
+            dim as string nm = TokenText( text_, h )
+            dim as boolean withFields = hasNext andalso ( nx.Kind = TK_LPAREN )
+            '' `Green = 5` shows its value; a bare member shows nothing.
+            dim as string detail = ""
+            if( hasNext andalso ( withFields = false ) ) then detail = SpanText( text_, tokens, stmt[k + 1], stmt[e - 1] )
+            dim as long vi = AddSymbol( st, nm, SYM_ENUMMEMBER, detail, h.Start_, h.Length_, _
+                                        h.Start_, last_.Start_ + last_.Length_ )
+
+            if( withFields andalso vi >= 0 ) then
+                '' The fields, `name as Type` each, between the parentheses.
+                dim as string fl = ""
+                dim as long f = k + 2
+                while( f < e )
+                    dim as long fe = f
+                    dim as long d2 = 0
+                    while( fe < e )
+                        dim as TokenKind fk = tokens[ stmt[fe] ].Kind
+                        if( fk = TK_LPAREN orelse fk = TK_LBRACKET ) then d2 += 1
+                        if( fk = TK_RPAREN orelse fk = TK_RBRACKET ) then
+                            if( d2 = 0 ) then exit while
+                            d2 -= 1
+                        end if
+                        if( fk = TK_COMMA andalso d2 = 0 ) then exit while
+                        fe += 1
+                    wend
+                    '' f .. fe - 1 is one field: its name, AS, its type.
+                    if( fe - f >= 3 ) then
+                        dim as Token fn = tokens[ stmt[f] ]
+                        dim as Token fa = tokens[ stmt[f + 1] ]
+                        if( ( fn.Kind = TK_IDENT orelse fn.Kind = TK_KEYWORD ) andalso _
+                            fa.Kind = TK_KEYWORD andalso fa.Kw = KW_AS ) then
+                            dim as string ft = SpanText( text_, tokens, stmt[f + 2], stmt[fe - 1] )
+                            dim as Token fz = tokens[ stmt[fe - 1] ]
+                            dim as long fi = AddSymbol( st, TokenText( text_, fn ), SYM_FIELD, "as " & ft, _
+                                                        fn.Start_, fn.Length_, fn.Start_, fz.Start_ + fz.Length_ )
+                            if( fi >= 0 ) then st.Symbols_->Items[fi].Parent = vi
+                            if( len(fl) > 0 ) then fl &= ", "
+                            fl &= TokenText( text_, fn ) & " as " & ft
+                        end if
+                    end if
+                    if( fe < e ) then
+                        if( tokens[ stmt[fe] ].Kind = TK_RPAREN ) then exit while
+                    end if
+                    f = fe + 1
+                wend
+                detail = "( " & fl & " )"
+                st.Symbols_->Items[vi].Detail_ = detail
+
+                '' The enum is a sum: it and every member so far say so.
+                if( owner >= 0 ) then
+                    if( st.Symbols_->Items[owner].IsSum_ = false ) then
+                        st.Symbols_->Items[owner].IsSum_ = true
+                        for i as long = owner + 1 to st.Symbols_->Count( ) - 1
+                            if( st.Symbols_->Items[i].Parent = owner ) then st.Symbols_->Items[i].IsSum_ = true
+                        next
+                    end if
+                end if
+            end if
+
+            if( owner >= 0 andalso vi >= 0 ) then
+                if( st.Symbols_->Items[owner].IsSum_ ) then st.Symbols_->Items[vi].IsSum_ = true
+                dim as string ln = "    " & nm
+                if( len(detail) > 0 ) then ln &= iif( withFields, "", " " ) & detail
+                st.Symbols_->Items[owner].Variants_ &= ln & chr(10)
+            end if
+        end if
+        k = e + 1
+    wend
+end sub
+
 private sub AddDeclarations( byref st as ParseState, byref text_ as string, _
                              byref tokens as TokenArray, byref stmt as containers.Array( of long ), _
                              byval from_ as long, byval kind as SymbolKind, _
@@ -2196,18 +2305,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                 end if
 
             elseif( container = KW_ENUM ) then
-                if( head.Kind = TK_IDENT ) then
-                    dim as long stmtEnd = tokens[lastIdx].Start_ + tokens[lastIdx].Length_
-
-                    '' `Green = 5` shows its value; a bare member shows nothing.
-                    dim as string detail = ""
-                    if( stmt.Count( ) > first_ + 1 ) then
-                        detail = SpanText( text_, tokens, stmt[first_ + 1], lastIdx )
-                    end if
-
-                    AddSymbol( st, TokenText( text_, head ), SYM_ENUMMEMBER, detail, _
-                               head.Start_, head.Length_, head.Start_, stmtEnd )
-                end if
+                AddEnumMembers_( st, text_, tokens, stmt, first_ )
             end if
         end if
 

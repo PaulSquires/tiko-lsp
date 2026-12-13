@@ -203,11 +203,25 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
     '' `declare Foo (...)` reads wrong; the kind is already in the second line.
     if( keyword_ = "declare " ) then keyword_ = ""
 
+    '' A SUM TYPE lists its variants, payloads and all: they are what a `match` over it
+    '' must handle, and the declaration is the only place they are written.
+    dim as string kindName = SymbolKindName( sym.Kind_ )
+    if( sym.IsSum_ ) then
+        if( sym.Kind_ = SYM_ENUM ) then
+            kindName = "sum type"
+            decl = sym.Name_ & chr(10) & sym.Variants_ & "end enum"
+        elseif( sym.Kind_ = SYM_ENUMMEMBER ) then
+            kindName = "variant"
+            '' `Disk( r as float64 )`, not `Disk ( r as float64 )`.
+            if( left( sym.Detail_, 1 ) = "(" ) then decl = sym.Name_ & sym.Detail_
+        end if
+    end if
+
     dim as string out_ = "```tiko" & chr(10) & keyword_ & decl & chr(10) & "```"
 
     '' A short note about what kind of thing it is, which is what tells a
     '' reader that `Count` is a field rather than a method.
-    out_ &= chr(10) & chr(10) & "*" & SymbolKindName( sym.Kind_ )
+    out_ &= chr(10) & chr(10) & "*" & kindName
     if( sym.IsDeclaration ) then out_ &= ", declared"
     if( sym.IsLocal ) then out_ &= ", local"
     out_ &= "*"
