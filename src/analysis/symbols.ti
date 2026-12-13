@@ -95,6 +95,13 @@ type SymbolInfo
     '' `derive text`'s `ToText( ) as ustring` -- is offered at query time (DerivedMember).
     '' `derive fields` gives no member: it is what `visitfields( x, v )` needs. Empty otherwise.
     Derive_       as string
+
+    '' A SUM TYPE (tiko-lang sum types: an `enum` whose members carry fields): true on the enum
+    '' and on each of its members once any member has fields. A variant's payload fields are
+    '' SYM_FIELD children of its SYM_ENUMMEMBER. Variants_ is the enum's member lines, as
+    '' "    Disk( r as float64 )" + LF each, which its hover lists.
+    IsSum_        as boolean
+    Variants_     as string
 end type
 
 type SymbolArray as containers.Array( of SymbolInfo )

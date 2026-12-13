@@ -57,6 +57,7 @@ and `tiko --print-cincludes` -- see below.
 | 11 | tiko modules: `#import`, `alias.` completion and definition, `tiko.toml` packages, the toolchain `std` | **done** |
 | 12 | `#cinclude`: C headers, through the binding the compiler makes ([docs/phase12.md](phase12.md)) | **done** |
 | 13 | tiko's front end linked in: compiler diagnostics as you type, references and rename by symbol, `tiko fmt` ([docs/phase13.md](phase13.md)) | **done** |
+| 14 | sum types: variants and payload fields as symbols, a sum's hover, match-arm completion, contract v7 ([docs/phase14.md](phase14.md)) | **done** |
 
 The `initialize` response advertises exactly what works: `textDocumentSync`
 (incremental), `positionEncoding`, `documentSymbolProvider`, `hoverProvider`,

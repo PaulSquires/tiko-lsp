@@ -96,6 +96,9 @@ type CompletionContext
     '' `lg.Warn( ).Str( "k", v ).` has base `lg` and chain warn, str. Empty
     '' for a plain `cfg.`. A call's arguments are skipped, not read.
     Chain      as CompletionChain
+    '' A `match` arm's pattern -- `case |` under `match s` -- read as the member context of the
+    '' subject `s`, but only its type's variants are offered (KeepVariants).
+    Arm        as boolean
 end type
 
 '' Works out the context at `offset`. Never fails: a position in the middle of
@@ -103,6 +106,10 @@ end type
 '' empty prefix.
 declare function CompletionContextAt( byref text_ as string, byref tokens as TokenArray, _
                                       byval offset as long ) as CompletionContext
+
+'' A match arm's list: the enum members of `items`, and nothing else -- a sum's variants, not
+'' its methods or anything a guess added.
+declare sub KeepVariants( byref items as CompletionItemArray )
 
 '' The member chain ending at the dot token `dotIdx` -- `lg.Warn( ).Str( k, v ).`
 '' -- into ctx.BaseName, BaseOffset and Chain. Arguments are skipped, not read.

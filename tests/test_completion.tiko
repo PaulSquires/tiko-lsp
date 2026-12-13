@@ -190,6 +190,28 @@ scope
     AssertEqInt( KindOf( "Red" ), CMP_ENUMMEMBER, "as EnumMembers" )
 end scope
 
+'' A MATCH ARM: `case ` under `match s` offers the subject's variants, and `else`; under a
+'' `select case` it is an ordinary position.
+scope
+    Analyse( "enum Shape" & LF & "    Empty" & LF & "    Disk( r as float64 )" & LF & _
+             "    declare function Area( ) as float64" & LF & "end enum" & LF & _
+             "dim as integer total" & LF & _
+             "sub Show( byref s as Shape )" & LF & _
+             "    match s" & LF & "    case Di" & LF & "    end match" & LF & _
+             "    select case total" & LF & "    case t" & LF & "    end select" & LF & _
+             "end sub" )
+
+    CompleteAfter( "case Di" )
+    AssertTrue ( Has( "Disk" ), "a match arm offers the subject's variants" )
+    AssertTrue ( Has( "Empty" ), "all of them" )
+    AssertTrue ( Has( "else" ), "and else" )
+    AssertFalse( Has( "Area" ), "not the sum's methods" )
+    AssertFalse( Has( "total" ), "nor what is in scope" )
+
+    CompleteAfter( "case t" )
+    AssertTrue ( Has( "total" ), "a select case arm is an ordinary position" )
+end scope
+
 scope
     Analyse( "namespace App" & LF & _
              "    const MAX_ITEMS = 100" & LF & _

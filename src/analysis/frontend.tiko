@@ -1,7 +1,8 @@
 '' ############################################################################
 ''  analysis/frontend.tiko -- tiko's own front end, linked in (frontend.ti)
 ''
-''  The records below MIRROR tiko-lang's src/api/tikoparser.ti, version 6. The
+''  The records below MIRROR tiko-lang's src/api/tikoparser.ti, version 7 (6 with two
+''  kinds more: 14 a sum type, 15 a variant; the records' layout is the same). The
 ''  library's strings are UTF-16 on every OS -- it reads and writes uint16, not
 ''  the host's wchar_t -- so they are ushort here and no wstring is involved.
 '' ############################################################################
@@ -19,7 +20,7 @@
     #inclib "ws2_32"
 #endif
 
-const FE_TKP_VERSION     = 6
+const FE_TKP_VERSION     = 7
 const FE_FLAG_MODULE_ROOT = 1
 const FE_FLAG_REFS        = 2
 const FE_E_REFUSED        = -3

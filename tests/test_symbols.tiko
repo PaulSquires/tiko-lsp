@@ -194,6 +194,40 @@ scope
     dim as long g = Expect( "Green", SYM_ENUMMEMBER, "including one with a value" )
     AssertEqInt( S_(r).Parent, e, "parented to the enum" )
     AssertEqStr( S_(g).Detail_, "= 5", "and the value is shown" )
+    AssertFalse( S_(e).IsSum_, "an enum without fields is no sum" )
+end scope
+
+'' A SUM TYPE (tiko-lang sum types): several members to a line, a variant's fields its
+'' SYM_FIELD children, the enum and its members flagged, and a hover that lists the variants.
+scope
+    Analyse( "enum Shape" & LF & "    Empty, Disk( r as float64 )" & LF & _
+             "    Rect( w as int32, h as int32 )" & LF & "    implements IShape" & LF & "end enum" & LF & _
+             "dim as Shape s = Disk( 2.5 )" )
+
+    dim as long e = Expect( "Shape", SYM_ENUM, "a sum is an enum" )
+    dim as long m = Expect( "Empty", SYM_ENUMMEMBER, "a variant without fields" )
+    dim as long d = Expect( "Disk", SYM_ENUMMEMBER, "the second member on the line" )
+    dim as long r = Expect( "Rect", SYM_ENUMMEMBER, "a variant on a line of its own" )
+    dim as long w = Expect( "w", SYM_FIELD, "a payload field is a field" )
+    dim as long h = Expect( "h", SYM_FIELD, "every one of them" )
+    AssertEqInt( S_(d).Parent, e, "a variant is parented to the sum" )
+    AssertEqInt( S_(w).Parent, r, "a field to its variant" )
+    AssertEqStr( S_(h).Detail_, "as int32", "with its type" )
+    AssertEqStr( S_(r).Detail_, "( w as int32, h as int32 )", "a variant's detail is its fields" )
+    AssertTrue( S_(e).IsSum_, "the enum is a sum" )
+    AssertTrue( S_(m).IsSum_, "and so is a member seen before the first with fields" )
+    AssertEqInt( IndexOfName( "implements" ), -1, "an implements line declares no member" )
+
+    dim as string hv = SymbolHoverMarkdown( S_(e) )
+    AssertTrue( instr( hv, "enum Shape" & chr(10) & "    Empty" & chr(10) & _
+                           "    Disk( r as float64 )" & chr(10) & _
+                           "    Rect( w as int32, h as int32 )" & chr(10) & "end enum" ) > 0, _
+                "the sum's hover lists its variants" )
+    AssertTrue( instr( hv, "*sum type*" ) > 0, "and calls it a sum type" )
+    dim as string hd = SymbolHoverMarkdown( S_(d) )
+    AssertTrue( instr( hd, "Disk( r as float64 )" ) > 0, "a variant's hover shows its fields" )
+    AssertTrue( instr( hd, "*variant*" ) > 0, "and calls it a variant" )
+    AssertEqInt( g_Syms.Resolve( "disk", ByteAt( "Disk( 2.5 )" ) ), d, "a use resolves to the variant" )
 end scope
 
 '' tiko's INTERFACE and CLASS. An interface's members are bare headers with no
