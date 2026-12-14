@@ -28,8 +28,8 @@ private function Scan_( byref name_ as string, byref text_ as string, byval refs
 end function
 
 TestGroup( "the library" )
-AssertTrue( FrontEndAvailable( ), "the archive linked in speaks contract 7" )
-AssertEqInt( FrontEndVersion( ), 7, "its version" )
+AssertTrue( FrontEndAvailable( ), "the archive linked in speaks contract 8" )
+AssertEqInt( FrontEndVersion( ), 8, "its version" )
 
 TestGroup( "a type error, as the editor draws it" )
 scope
@@ -85,6 +85,28 @@ scope
     next
     AssertEqStr( got, "Shape:14@1 Empty:2@2 Disk:2@3 Empty:15@2 Disk:15@3 r:6@3 ", _
                  "a sum, its variants and a payload field" )
+end scope
+
+TestGroup( "a constant's value (contract v8)" )
+scope
+    '' Computed while compiling (H5) or folded, and an enum member's: what hover shows. The field
+    '' sized by K is a position the compiler reads before computing runs: the scan compiles the
+    '' unit again with the value, so it reports nothing (it said TKO1386 before).
+    dim as string src = "function Sq( byval k as int32 ) as int32" & LF & "    return k * k" & LF & _
+                        "end function" & LF & "const K = Sq( 4 )" & LF & "const K2 = K * 2 + 1" & LF & _
+                        "const S = ucase( " & chr( 34 ) & "abc" & chr( 34 ) & " )" & LF & _
+                        "enum Color" & LF & "    Red" & LF & "    Green = 10" & LF & "    Blue" & LF & "end enum" & LF & _
+                        "type T" & LF & "    as zstring * K z" & LF & "end type" & LF & "print K2, S" & LF
+    dim as FeScanResult res
+    AssertTrue( Scan_( "c3value.tiko", src, false, res ), "the scan runs" )
+    AssertEqInt( res.Diags.Count( ), 0, "no diagnostic: the late position is computed" )
+    dim as string got = ""
+    for i as int32 = 0 to res.Symbols.Count( ) - 1
+        dim byref as FeSymbol y = res.Symbols[i]
+        if len( y.Value ) > 0 then got &= y.Name & "=" & y.Value & " "
+    next
+    AssertEqStr( got, "K=16 K2=33 S=" & chr( 34 ) & "ABC" & chr( 34 ) & " Red=0 Green=10 Blue=11 ", _
+                 "each constant's value" )
 end scope
 
 TestGroup( "tiko fmt over a buffer" )

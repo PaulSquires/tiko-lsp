@@ -59,6 +59,8 @@ dim shared as Server ptr g_cdServer
 dim shared as containers.Array( of CdRequest ) g_cdPending
 dim shared as containers.Array( of CdLast ) g_cdLast
 dim shared as containers.Map( of string, longint ) g_cdLatest
+'' The values the scans found (CompilerValueOf), under g_cdMutex.
+dim shared as containers.Map( of string, string ) g_cdValues
 
 private sub InitCompilerDiag constructor
     g_cdMutex = mutexcreate( )
@@ -232,6 +234,41 @@ end sub
 
 '' ---- the worker ---------------------------------------------------------------
 
+private function ValueKey_( byref path_ as string, byref lowerName as string ) as string
+    return FePathKey( path_ ) & "|" & lowerName
+end function
+
+'' Each constant's (TKP_KIND_CONST 10) and enum member's (TKP_KIND_ENUMVAL 8) value, under the
+'' mutex. A name declared twice in one file with two values says nothing.
+private sub StoreValues_( byref res as FeScanResult )
+    dim as containers.Map( of string, string ) seen
+    for i as int32 = 0 to res.Symbols.Count( ) - 1
+        dim byref as FeSymbol y = res.Symbols[i]
+        if (y.Kind <> 8) andalso (y.Kind <> 10) then continue for
+        if (len( y.Value ) = 0) orelse (len( y.Path ) = 0) then continue for
+        dim as string k = ValueKey_( y.Path, lcase( y.Name ) )
+        dim as string had
+        if seen.TryGet( k, had ) then
+            if had <> y.Value then seen.Put( k, "" )
+        else
+            seen.Put( k, y.Value )
+        end if
+    next
+    dim as containers.Array( of string ) ks = seen.Keys( )
+    for k as int32 = 0 to ks.Count( ) - 1
+        g_cdValues.Put( ks[k], seen[ks[k]] )
+    next
+end sub
+
+function CompilerValueOf( byref path_ as string, byref lowerName as string ) as string
+    if g_cdMutex = 0 then return ""
+    mutexlock( g_cdMutex )
+    dim as string v
+    if g_cdValues.TryGet( ValueKey_( path_, lowerName ), v ) = false then v = ""
+    mutexunlock( g_cdMutex )
+    return v
+end function
+
 private sub RunOne_( byref rq as CdRequest )
     dim as FeScanResult res
     dim as boolean ok = FrontEndScan( rq.Scan, res )
@@ -261,6 +298,7 @@ private sub RunOne_( byref rq as CdRequest )
     if current = false then LogDebug( "compiler scan of " & UriFileName( rq.Uri ) & " v" & rq.Version & _
                                       " dropped: the editor is at v" & latest )
     if ok andalso current then
+        StoreValues_( res )
         dim as int32 li = LastIndex_( rq.Uri )
         if li < 0 then
             dim as CdLast nl
