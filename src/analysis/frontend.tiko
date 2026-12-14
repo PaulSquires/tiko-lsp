@@ -1,8 +1,9 @@
 '' ############################################################################
 ''  analysis/frontend.tiko -- tiko's own front end, linked in (frontend.ti)
 ''
-''  The records below MIRROR tiko-lang's src/api/tikoparser.ti, version 7 (6 with two
-''  kinds more: 14 a sum type, 15 a variant; the records' layout is the same). The
+''  The records below MIRROR tiko-lang's src/api/tikoparser.ti, version 8 (7 with
+''  TKP_RESULT.symValues appended; 7 is 6 with two kinds more: 14 a sum type, 15 a
+''  variant). The
 ''  library's strings are UTF-16 on every OS -- it reads and writes uint16, not
 ''  the host's wchar_t -- so they are ushort here and no wstring is involved.
 '' ############################################################################
@@ -20,7 +21,7 @@
     #inclib "ws2_32"
 #endif
 
-const FE_TKP_VERSION     = 7
+const FE_TKP_VERSION     = 8
 const FE_FLAG_MODULE_ROOT = 1
 const FE_FLAG_REFS        = 2
 const FE_E_REFUSED        = -3
@@ -83,6 +84,7 @@ type TKP_RESULT_
     diagEx      as TKP_DIAG_EX_ ptr
     refCount    as long
     refs        as TKP_REF_ ptr
+    symValues   as long ptr          '' v8: symbolCount pool offsets, -1 = no value
 end type
 
 type TKP_OPTIONS_
@@ -285,6 +287,9 @@ function FrontEndScan( byref rq as FeScanRequest, byref res as FeScanResult ) as
         fs.Line = s->lineNum
         fs.Col = s->colNum
         fs.Parent = s->parentIndex
+        if r->symValues <> 0 then
+            if r->symValues[i] >= 0 then fs.Value = Pool_( r, r->symValues[i] )
+        end if
         res.Symbols.Push( fs )
     next
     for i as int32 = 0 to r->diagCount - 1

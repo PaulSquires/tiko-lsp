@@ -50,6 +50,8 @@ type FeSymbol
     Line       as int32
     Col        as int32
     Parent     as int32      '' index into Symbols, or -1
+    Value      as string     '' contract v8: a constant's or enum member's value as source
+                             '' text -- '16', '"ABC"' -- computed while compiling too; "" unknown
 end type
 
 type FeRef
@@ -80,7 +82,7 @@ type FeScanResult
     Millis       as int32
 end type
 
-'' True when the archive linked in speaks contract 7.
+'' True when the archive linked in speaks contract 8.
 declare function FrontEndAvailable( ) as boolean
 declare function FrontEndVersion( ) as int32
 

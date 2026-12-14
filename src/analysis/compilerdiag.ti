@@ -47,3 +47,8 @@ declare sub CompilerDiagShutdown( )
 
 '' For tests: wait until the queue is empty and the worker idle (at most ms).
 declare function CompilerDiagIdle( byval ms as int32 ) as boolean
+
+'' CONTRACT v8: what the last compiler scans found a constant or enum member to hold --
+'' `const K = Sq( 4 )` is 16, computed while compiling -- by its declaring file and lower-case
+'' name. "" when no scan has said, or when the file has two of that name with different values.
+declare function CompilerValueOf( byref path_ as string, byref lowerName as string ) as string

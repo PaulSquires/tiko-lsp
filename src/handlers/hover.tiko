@@ -9,6 +9,7 @@
 #include once "../analysis/completion.ti"
 #include once "../analysis/includes.ti"
 #include once "../analysis/intrinsics.ti"
+#include once "../analysis/compilerdiag.ti"
 #include once "../workspace/index_builder.ti"
 #include once "../lsp/publish.ti"
 #include once "../utils/logging.ti"
@@ -138,6 +139,19 @@ private function MemberHover_( byref srv as Server, byval doc as TextDocumentPtr
     return ""
 end function
 
+'' A CONSTANT'S OR ENUM MEMBER'S VALUE, as the compiler's last scan of its file found it (contract
+'' v8) -- `const K = Sq( 4 )` hovers with 16, computed while compiling. Not repeated where the
+'' declaration already writes it (`const L = 7`), and absent until a scan has run.
+private function ValueHover_( byref sym as SymbolInfo, byref path_ as string ) as string
+    dim as string md = SymbolHoverMarkdown( sym )
+    if( sym.Kind_ <> SYM_CONSTANT andalso sym.Kind_ <> SYM_ENUMMEMBER ) then return md
+    if( sym.IsSum_ ) then return md
+    dim as string v = CompilerValueOf( path_, sym.LowerName )
+    if( len(v) = 0 orelse trim( sym.Detail_ ) = "= " & v ) then return md
+    if( instr( v, "`" ) > 0 ) then return md & chr(10) & chr(10) & "Value: `` " & v & " ``"
+    return md & chr(10) & chr(10) & "Value: `" & v & "`"
+end function
+
 private function IndexHover_( byref srv as Server, byval doc as TextDocumentPtr, _
                               byval offset as long ) as string
     dim as long ti = TokenIndexAt( doc->Tokens( ), offset )
@@ -150,7 +164,7 @@ private function IndexHover_( byref srv as Server, byval doc as TextDocumentPtr,
     if( srv.Index->FindDefinitionFrom( srv.Index->IndexOfUri( doc->Uri( ) ), lowerName, hit ) = false ) then
         return ""
     end if
-    return SymbolHoverMarkdown( srv.Index->SymbolAt( hit.FileIndex, hit.SymIndex ) )
+    return ValueHover_( srv.Index->SymbolAt( hit.FileIndex, hit.SymIndex ), srv.Index->FilePath( hit.FileIndex ) )
 end function
 
 '' `alias.name` WHERE alias IS ONE OF THE DOCUMENT'S IMPORTS (tiko-lang ADR 0017): the
@@ -185,7 +199,7 @@ private function ModuleMemberHover_( byref srv as Server, byval doc as TextDocum
     if( got = 0 ) then return ""
     wordStart = nameTok.Start_
     wordEnd   = nameTok.Start_ + nameTok.Length_
-    if( got = 1 ) then return SymbolHoverMarkdown( srv.Index->SymbolAt( sym.FileIndex, sym.SymIndex ) )
+    if( got = 1 ) then return ValueHover_( srv.Index->SymbolAt( sym.FileIndex, sym.SymIndex ), srv.Index->FilePath( sym.FileIndex ) )
     dim as ExportEdge e = srv.Index->ExportAt( exp_.FileIndex, exp_.ExportIndex )
     dim as string md = "```tiko" & chr( 10 ) & "#define " & e.Name_
     if( len(e.Body) > 0 ) then md &= " " & e.Body
@@ -230,7 +244,7 @@ private function VarHover_( byref srv as Server, byval doc as TextDocumentPtr, _
                             byval symIndex as long ) as string
     dim as SymbolInfo sym = doc->Symbols( ).Items[symIndex]
     if( sym.Kind_ <> SYM_VARIABLE orelse len(sym.Detail_) > 0 orelse len(sym.Init_) = 0 ) then
-        return SymbolHoverMarkdown( sym )
+        return ValueHover_( sym, doc->FilePath( ) )
     end if
 
     '' Through the index, which has the type wherever it is declared and the
