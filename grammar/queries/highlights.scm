@@ -44,6 +44,7 @@
   "as" "of" "extends" "field" "nomove" "mustuse" "explicit" "once"
   "channel" "link"
   "class" "interface" "inherits" "implements" "partial" "derive"
+  "async"
 ] @keyword
 
 [
@@ -178,8 +179,18 @@
 
 ; tiko-lang's `discard f( x )`, a call whose must-use result is dropped on purpose: a keyword
 ; only directly before a name -- `discard = 3` and `x = discard( 1 )` are still names.
+; tiko-lang's `await` (design 0022) the same way: `await F( )`, `await async.Delay( ms )`.
+; The compiler takes it as the keyword only inside an async body, and there it always has
+; an operand; outside one `await x` is no statement, so a name after it is enough here.
 (_ (identifier) @keyword . (identifier)
-  (#match? @keyword "^(?i)discard$"))
+  (#match? @keyword "^(?i)(discard|await)$"))
+
+; ...and directly in an async body, whatever follows -- `await ( t )`. A pattern cannot
+; reach into nested blocks; the one above covers those.
+(procedure_definition (modifier "async") (identifier) @keyword
+  (#match? @keyword "^(?i)await$"))
+(lambda "async" (identifier) @keyword
+  (#match? @keyword "^(?i)await$"))
 
 ; tiko-lang's predeclared constant, `const nullptr as any ptr = 0`. Not a
 ; keyword -- a program may declare its own, which the grammar cannot see --

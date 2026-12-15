@@ -297,6 +297,22 @@
           }
         },
         {
+          "match": "(?i)(?<![\\w.])(async)(?=\\s+(?:sub|function)(?![\\w$%&!#]))",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.tiko"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?<![\\w.])(await)(?=\\s+(?!(?:as|is|mod|and|or|xor|not|shl|shr|andalso|orelse|eqv|imp)(?![\\w$%&!#]))[A-Za-z_])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.tiko"
+            }
+          }
+        },
+        {
           "match": "(?i)^\\s*(derive)\\s+(equal|order|hash|text|fields)(?![\\w$%&!#])(?:\\s*,\\s*(equal|order|hash|text|fields)(?![\\w$%&!#]))?(?:\\s*,\\s*(equal|order|hash|text|fields)(?![\\w$%&!#]))?(?:\\s*,\\s*(equal|order|hash|text|fields)(?![\\w$%&!#]))?(?:\\s*,\\s*(equal|order|hash|text|fields)(?![\\w$%&!#]))?",
           "captures": {
             "1": {

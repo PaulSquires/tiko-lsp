@@ -763,6 +763,69 @@ scope
 end scope
 
 '' ----------------------------------------------------------------------------
+TestGroup( "async procedures (tiko-lang design 0022)" )
+
+scope
+    Analyse( "#import " & DQ & "std/async" & DQ & LF & _                  '' line 0
+             "async function Fetch( byval id as int32 ) as ustring" & LF & _ '' line 1
+             "    await async.Delay( 10 )" & LF & _
+             "    var g = function( byval n as long ) as long" & LF & _
+             "        return n" & LF & _
+             "    end function" & LF & _
+             "    return " & DQ & "item" & DQ & LF & _
+             "end function" & LF & _
+             "private async sub Tick( )" & LF & _
+             "end sub" & LF & _
+             "type Counter" & LF & _
+             "    declare async function Next_( ) as Result( of int32, Err_ )" & LF & _
+             "end type" & LF & _
+             "function Plain( ) as long" & LF & _
+             "    dim as long await = 1" & LF & _
+             "    return await" & LF & _
+             "end function" & LF & _
+             "var f = async function[ byval k ]( byval n as int32 ) as int32" & LF & _
+             "    return k + n" & LF & _
+             "end function" & LF & _
+             "dim as integer async = 3" & LF )
+
+    dim as long fe = Expect( "Fetch", SYM_FUNCTION, "an async function is a procedure" )
+    AssertTrue( S_(fe).IsAsync_, "marked async" )
+    AssertEqStr( AsyncTaskType( S_(fe) ), "async.Task( of ustring )", "a call gives async.Task( of T )" )
+
+    dim as long ti = Expect( "Tick", SYM_FUNCTION, "private async sub is a procedure" )
+    AssertTrue( S_(ti).IsAsync_, "marked async after a modifier" )
+    AssertEqStr( AsyncTaskType( S_(ti) ), "async.Task0", "an async sub gives async.Task0" )
+
+    dim as long nx = Expect( "Next_", SYM_METHOD, "declare async function in a type is a method" )
+    AssertTrue( S_(nx).IsAsync_, "marked async" )
+    AssertEqStr( AsyncTaskType( S_(nx) ), "async.Task( of Result (of int32, Err_) )", _
+                 "a generic result is kept whole (as SpanText spaces it)" )
+
+    dim as long pl = Expect( "Plain", SYM_FUNCTION, "a plain function" )
+    AssertFalse( S_(pl).IsAsync_, "is not async" )
+    AssertEqStr( AsyncTaskType( S_(pl) ), "", "and has no Task type" )
+    AssertFalse( S_( IndexOfName( "id" ) ).IsAsync_, "nor is a parameter of an async one" )
+    Expect( "async", SYM_VARIABLE, "a variable called async is still a variable" )
+
+    dim as string h = SymbolHoverMarkdown( S_(fe) )
+    AssertContains( h, "async function Fetch (byval id as int32) as ustring", "hover shows async function" )
+    AssertContains( h, "A call gives `async.Task( of ustring )`", "and the call's Task type" )
+    AssertContains( h, "`await` it for the `ustring`", "and what an await gives" )
+    h = SymbolHoverMarkdown( S_(ti) )
+    AssertContains( h, "async sub Tick", "an async sub's hover says sub" )
+    AssertContains( h, "A call gives `async.Task0`", "and Task0" )
+    AssertFalse( instr( SymbolHoverMarkdown( S_(pl) ), "async" ) > 0, "a plain function's hover never says async" )
+
+    '' Where `await` is a keyword: inside an async body only, innermost body deciding.
+    AssertTrue( g_Syms.InAsyncBody( ByteAt( "await async.Delay" ) ), "await in an async function body" )
+    AssertFalse( g_Syms.InAsyncBody( ByteAt( "return n" ) ), "not in a plain lambda inside it" )
+    AssertTrue( g_Syms.InAsyncBody( ByteAt( "return " & DQ ) ), "and again after that lambda ends" )
+    AssertFalse( g_Syms.InAsyncBody( ByteAt( "await = 1" ) ), "not in a plain function" )
+    AssertTrue( g_Syms.InAsyncBody( ByteAt( "return k + n" ) ), "in an async lambda" )
+    AssertFalse( g_Syms.InAsyncBody( ByteAt( "dim as integer async" ) ), "not at file level" )
+end scope
+
+'' ----------------------------------------------------------------------------
 TestGroup( "half-typed code" )
 
 scope

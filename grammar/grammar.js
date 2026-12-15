@@ -74,6 +74,8 @@ function commaSep1(rule) {
  *  `function cdecl( ... )`, which only an argument position can afford. */
 function lambdaRule($, convention) {
   return seq(
+    // tiko-lang's ASYNC lambda (design 0022): `async function[ byval k ]( ) as T`.
+    optional(alias($._async_kw, 'async')),
     field('kind', choice(kw('function'), kw('sub'))),
     ...(convention ? [optional(field('convention', $.identifier))] : []),
     // A CAPTURE LIST makes it a closure: `sub[ byref total ]( v as int32 )`.
@@ -133,15 +135,22 @@ module.exports = grammar({
     // and only a line end after it (a lambda's body) tells the two apart.
     [$._lambda_conv, $._signature_tail],
 
+    // `async function` at a statement's start opens a procedure (`async function F( )`)
+    // or is a value (`async function[ k ]( )`, a lambda): the name, or its absence,
+    // after `function` decides, one token too late for LR.
+    [$.modifier, $.lambda],
+
   ],
 
   // `interface` and `inherits` are contextual: src/scanner.c says why.
-  // `match` too, as two tokens -- the statement form and the value form. And `derive`.
+  // `match` too, as two tokens -- the statement form and the value form. And `derive`,
+  // and `async`.
   externals: $ => [$._eof, $._interface_kw, $._inherits_kw, $._as_view_kw, $._partial_kw,
                    $._match_kw, $._match_value_kw, $._derive_kw,
                    // An interpolated string's text, for $"..." and for !$"...": the
                    // scanner tells '""' (a quote) from the closing '"', and '{{' from a hole.
-                   $._interp_text, $._interp_text_escaped],
+                   $._interp_text, $._interp_text_escaped,
+                   $._async_kw],
 
   word: $ => $._word,
 
@@ -346,6 +355,9 @@ module.exports = grammar({
       // token before `type` or `class`. A modifier because an optional token INSIDE
       // class_definition blows up tree-sitter's analysis of `highlights.scm`.
       alias($._partial_kw, 'partial'),
+      // tiko-lang's `async sub` / `async function` (design 0022): contextual like
+      // `partial`, the keyword only directly before `sub` or `function`.
+      alias($._async_kw, 'async'),
     ),
 
     procedure_definition: $ => seq(

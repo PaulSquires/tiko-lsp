@@ -6922,6 +6922,10 @@
     "named": true
   },
   {
+    "type": "async",
+    "named": false
+  },
+  {
     "type": "byref",
     "named": false
   },

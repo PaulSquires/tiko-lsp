@@ -47,6 +47,15 @@ private sub TestIndent( )
                  "sub Go_( )" & LF & "    print 1" & LF & "end sub" & LF, _
                  "a procedure body is indented one level" )
 
+    '' tiko-lang's async procedures and lambdas (design 0022) open bodies as any other.
+    AssertEqStr( Fmt( "private async function Go_( ) as long" & LF & "await Tick( )" & LF & _
+                      "var f = async function[ byval k ]( ) as long" & LF & "return await G( k )" & LF & _
+                      "end function" & LF & "return 1" & LF & "end function" & LF ), _
+                 "private async function Go_( ) as long" & LF & "    await Tick( )" & LF & _
+                 "    var f = async function[ byval k ]( ) as long" & LF & "        return await G( k )" & LF & _
+                 "    end function" & LF & "    return 1" & LF & "end function" & LF, _
+                 "an async function and an async lambda are indented as bodies" )
+
     AssertEqStr( Fmt( "sub Go_( )" & LF & _
                       "        print 1" & LF & _
                       "  end sub" & LF ), _
