@@ -368,6 +368,39 @@ private sub TestDelegate( )
     AssertTrue( TypeAt( 2, 0 ) <> SEMTYPE_KEYWORD, "nor delegate = ..." )
 end sub
 
+private sub TestAsync( )
+    TestGroup( "tiko-lang's async and await, contextual keywords (design 0022)" )
+
+    Analyse( "async function Fetch( ) as long" & LF & _                    '' line 0
+             "    return await Count( ) + await async.Yield( )" & LF & _    '' line 1
+             "end function" & LF & _                                       '' line 2
+             "private async sub Tick( )" & LF & _                          '' line 3
+             "end sub" & LF & _                                            '' line 4
+             "type T" & LF & _                                             '' line 5
+             "    declare async function M( ) as long" & LF & _            '' line 6
+             "end type" & LF & _                                           '' line 7
+             "var f = async function[ byval k ]( ) as long" & LF & _       '' line 8
+             "    return await G( k )" & LF & _                             '' line 9
+             "end function" & LF & _                                       '' line 10
+             "dim as integer async = 1, await = 2" & LF & _                '' line 11
+             "await = async + await" & LF & _                              '' line 12
+             "async.Run( Fetch( ) )" & LF )                                '' line 13
+
+    AssertEqInt( TypeAt( 0, 0 ), SEMTYPE_KEYWORD, "async before function is a keyword" )
+    AssertEqInt( TypeAt( 3, 8 ), SEMTYPE_KEYWORD, "after private too" )
+    AssertEqInt( TypeAt( 6, 12 ), SEMTYPE_KEYWORD, "after declare, in a type" )
+    AssertEqInt( TypeAt( 8, 8 ), SEMTYPE_KEYWORD, "before an async lambda" )
+    AssertEqInt( TypeAt( 1, 11 ), SEMTYPE_KEYWORD, "await in an async body is a keyword" )
+    AssertEqInt( TypeAt( 1, 28 ), SEMTYPE_KEYWORD, "the second await on the line too" )
+    AssertTrue( TypeAt( 1, 34 ) <> SEMTYPE_KEYWORD, "async.Yield's async is the module, not the keyword" )
+    AssertEqInt( TypeAt( 9, 11 ), SEMTYPE_KEYWORD, "await in an async lambda body" )
+    AssertTrue( TypeAt( 11, 15 ) <> SEMTYPE_KEYWORD, "a variable called async is not" )
+    AssertTrue( TypeAt( 11, 26 ) <> SEMTYPE_KEYWORD, "nor one called await, outside an async body" )
+    AssertTrue( TypeAt( 12, 0 ) <> SEMTYPE_KEYWORD, "await = ... at file level is a name" )
+    AssertTrue( TypeAt( 12, 8 ) <> SEMTYPE_KEYWORD, "and so is async in an expression" )
+    AssertTrue( TypeAt( 13, 0 ) <> SEMTYPE_KEYWORD, "async.Run is a name" )
+end sub
+
 private sub TestDiscard( )
     TestGroup( "tiko-lang's discard, a contextual keyword" )
 
@@ -436,6 +469,7 @@ TestBuiltinConstants( )
 TestPropertySections( )
 TestMatch( )
 TestDelegate( )
+TestAsync( )
 TestDiscard( )
 TestDerive( )
 TestDeriveFields( )

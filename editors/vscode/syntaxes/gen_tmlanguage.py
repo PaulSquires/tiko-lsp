@@ -54,6 +54,17 @@ MATCH_VALUE_AT = (r'(?:(?<=[=(,])|(?<=(?<![\w.])return)|(?<=(?<![\w.])print)'
 DERIVE_WORD = r'(equal|order|hash|text|fields)(?![\w$%&!#])'
 DERIVE_LINE = r'(?i)^\s*(derive)\s+' + DERIVE_WORD + (r'(?:\s*,\s*' + DERIVE_WORD + ')?') * 4
 
+# tiko-lang's async/await (design 0022). `async` is a keyword only directly before `sub` or
+# `function` -- `private async sub`, `declare async function`, `= async function[ k ]( )` --
+# and a name everywhere else: `dim as integer async`, `async.Run( t )`, `async = 1`.
+ASYNC_KW = r'(?i)(?<![\w.])(async)(?=\s+(?:sub|function)(?![\w$%&!#]))'
+# `await` is a keyword only inside an async body, which a line-by-line grammar cannot see.
+# There it always has an operand, and outside one `await x` is no statement, so a NAME after
+# it decides, as `match` and the tree-sitter query do: `await F( )`, `await async.Delay( 9 )`
+# -- not `await = 1`, `dim await as long`, `x = await + 1`, `x = await mod 2`.
+AWAIT_KW = (r'(?i)(?<![\w.])(await)(?=\s+(?!(?:as|is|mod|and|or|xor|not|shl|shr|andalso'
+            r'|orelse|eqv|imp)(?![\w$%&!#]))[A-Za-z_])')
+
 kw_control = alt(w for w in structural if w in control)
 kw_modifier = alt(modifiers)
 kw_decl = alt(w for w in structural if w not in control and w not in modifiers)
@@ -172,6 +183,9 @@ g = {
                               "2": {"name": "keyword.control.tiko"}}},
                 {"match": r"(?i)^\s*(starts)(?=\s+[^\s=,:'<>].*=>)",
                  "captures": {"1": {"name": "keyword.control.tiko"}}},
+                # `async` and `await` (design 0022): ASYNC_KW and AWAIT_KW above say when.
+                {"match": ASYNC_KW, "captures": {"1": {"name": "storage.modifier.tiko"}}},
+                {"match": AWAIT_KW, "captures": {"1": {"name": "keyword.control.tiko"}}},
                 # `derive equal, hash` (RFC 0019): DERIVE_LINE above says when.
                 {"match": DERIVE_LINE,
                  "captures": {str(n): {"name": "keyword.other.tiko"} for n in range(1, 7)}},
@@ -206,6 +220,28 @@ g = {
         },
     },
 }
+
+# The contextual words, checked here with Python's re (the patterns use nothing Oniguruma
+# reads differently): each line's keyword spans, as (start, word).
+def spans(pattern, line):
+    return [(m.start(1), m.group(1)) for m in re.finditer(pattern, line)]
+for pat, line, want in [
+    (ASYNC_KW, 'async function Fetch( ) as long', [(0, 'async')]),
+    (ASYNC_KW, '    private async sub Tick( )', [(12, 'async')]),
+    (ASYNC_KW, '    declare async function M( ) as long', [(12, 'async')]),
+    (ASYNC_KW, 'var f = async function[ byval k ]( ) as long', [(8, 'async')]),
+    (ASYNC_KW, 'ASYNC SUB Go( )', [(0, 'ASYNC')]),
+    (ASYNC_KW, 'dim as integer async = 1', []),
+    (ASYNC_KW, 'async.Run( Main( ) ) : async = async + 1', []),
+    (ASYNC_KW, 'async subtotal', []),
+    (AWAIT_KW, '    dim as int32 n = await Count( ) + await async.Yield( )', [(21, 'await'), (38, 'await')]),
+    (AWAIT_KW, '    await async.Delay( 100 )', [(4, 'await')]),
+    (AWAIT_KW, 'dim as long await = 2 : await = await * 2', []),
+    (AWAIT_KW, 'dim await as long, x = await mod 2', []),
+    (AWAIT_KW, 'x.await F', []),
+]:
+    got = spans(pat, line)
+    assert got == want, (line, got, want)
 
 io.open(OUT, 'w', encoding='utf-8', newline='\n').write(json.dumps(g, indent=2) + '\n')
 print('wrote', OUT, '-', len(reserved), 'reserved words,', len(builtin_types), 'built-in types')

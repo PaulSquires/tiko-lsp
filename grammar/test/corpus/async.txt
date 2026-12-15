@@ -1,0 +1,107 @@
+================================================================================
+async procedures: a contextual modifier (tiko-lang design 0022)
+================================================================================
+
+async function Fetch( byval id as int32 ) as ustring
+    await async.Delay( 10 )
+    return "item"
+end function
+
+private async sub Tick( )
+end sub
+
+type Counter
+    declare async function Next_( ) as int32
+end type
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (procedure_definition
+    (modifier)
+    name: (qualified_name
+      (identifier))
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (identifier)))
+    return_type: (identifier)
+    (identifier)
+    (identifier)
+    (member_access
+      (identifier))
+    (number)
+    (identifier)
+    (string))
+  (procedure_definition
+    (modifier)
+    (modifier)
+    name: (qualified_name
+      (identifier))
+    (parameter_list))
+  (type_definition
+    name: (identifier)
+    (declare_statement
+      (modifier)
+      name: (qualified_name
+        (identifier))
+      (parameter_list)
+      return_type: (identifier))))
+
+================================================================================
+an async lambda: async is the keyword, not a name before the lambda
+================================================================================
+
+var f = async function[ byval k ]( byval n as int32 ) as int32
+    return k + await G( n )
+end function
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (identifier)
+  (identifier)
+  (lambda
+    captures: (identifier)
+    captures: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (identifier)))
+    return_type: (identifier)
+    (identifier)
+    (identifier)
+    (operator)
+    (identifier)
+    (identifier)
+    (identifier)))
+
+================================================================================
+async and await elsewhere are names
+================================================================================
+
+dim as integer async = 1, await = 2
+async = async + await
+async.Run( Main( ) )
+async subtotal
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (identifier)
+  (type_annotation
+    (identifier)
+    (identifier))
+  (number)
+  (identifier)
+  (number)
+  (identifier)
+  (identifier)
+  (operator)
+  (identifier)
+  (identifier)
+  (member_access
+    (identifier))
+  (identifier)
+  (identifier)
+  (identifier))

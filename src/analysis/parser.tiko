@@ -21,6 +21,9 @@ type BlockFrame
     '' and without it every block opened inside a CASE arm would be marked one
     '' level too shallow.
     Bias        as long
+
+    '' An `async` procedure or lambda body (tiko-lang design 0022): where `await` is a keyword.
+    IsAsync     as boolean
 end type
 
 type BlockStack as containers.Array( of BlockFrame )
@@ -149,6 +152,10 @@ type ParseState
 
     '' The statement being read began with `public`: what it declares is marked so.
     PendingPublic as boolean
+
+    '' The statement being read has `async` before its sub/function (tiko-lang design 0022):
+    '' the procedure it declares or defines is marked so, and so is the body it opens.
+    PendingAsync as boolean
 end type
 
 private function MacroOpenerKind( byref st as ParseState, byref name_ as string ) as FbKeyword
@@ -219,13 +226,14 @@ end sub
 
 private sub PushBlock( byref st as ParseState, byval kw as FbKeyword, _
                        byref name_ as string, byref tok as Token, _
-                       byval symbolIndex as long = -1 )
+                       byval symbolIndex as long = -1, byval isAsync as boolean = false )
     dim as BlockFrame frame
     frame.Kind_       = kw
     frame.Name_       = name_
     frame.StartOffset = tok.Start_
     frame.EndOffset   = tok.Start_ + tok.Length_
     frame.SymbolIndex = symbolIndex
+    frame.IsAsync     = isAsync
 
     '' The opener sits at the OUTER depth; everything after it is one deeper.
     Mark( st, tok.Start_, IndentDepth( st ), IndentDepth( st ) + 1 )
@@ -287,6 +295,22 @@ private function InProcedure( byref st as ParseState ) as boolean
     return false
 end function
 
+'' A procedure body leaving the stack, closed or not, is recorded with its span: the symbol
+'' table answers "is `await` a keyword here" from these (SymbolTable.InAsyncBody).
+private sub RecordBody_( byref st as ParseState, byref frame as BlockFrame, byval endOffset as long )
+    if( st.Symbols_ = 0 ) then exit sub
+    select case frame.Kind_
+        case KW_SUB, KW_FUNCTION, KW_PROPERTY, KW_CONSTRUCTOR, KW_DESTRUCTOR, KW_OPERATOR
+        case else
+            exit sub
+    end select
+    dim as ProcBody b
+    b.Start_   = frame.StartOffset
+    b.End_     = endOffset
+    b.IsAsync_ = frame.IsAsync
+    st.Symbols_->Bodies.Push( b )
+end sub
+
 '' Closes a symbol's range at `offset`. A procedure's range runs from its
 '' opener to its END, which is what an editor highlights for the outline row.
 private sub CloseSymbolRange( byref st as ParseState, byval symbolIndex as long, byval offset as long )
@@ -322,6 +346,7 @@ private sub CloseBlock( byref st as ParseState, byref diags as DiagnosticArray, 
     for i as long = st.Stack_.Count( ) - 1 to found + 1 step -1
         dim as BlockFrame frame = st.Stack_[i]
         CloseSymbolRange( st, frame.SymbolIndex, tok.Start_ )
+        RecordBody_( st, frame, tok.Start_ )
         if( InMacroBody( st ) ) then
             st.Stack_.Pop( )
             continue for
@@ -334,6 +359,7 @@ private sub CloseBlock( byref st as ParseState, byref diags as DiagnosticArray, 
     next
 
     CloseSymbolRange( st, st.Stack_[found].SymbolIndex, tok.Start_ + tok.Length_ )
+    RecordBody_( st, st.Stack_[found], tok.Start_ + tok.Length_ )
 
     '' A closer belongs at its opener's depth -- the depth of the frames below
     '' it, whatever bias those carry.
@@ -482,6 +508,17 @@ end function
 private function IsWord_( byref text_ as string, byref t as Token, byref w as string ) as boolean
     if( t.Kind <> TK_IDENT ) then return false
     return lcase( TokenText( text_, t ) ) = w
+end function
+
+'' tiko-lang's `async` (design 0022): statement token `k` is the word, and the next token is
+'' `sub` or `function`. That is the only place it is a keyword; `dim as integer async`,
+'' `async = 1` and `async.Run( t )` keep it a name.
+private function IsAsyncModifier_( byref text_ as string, byref tokens as TokenArray, _
+                                   byref stmt as containers.Array( of long ), byval k as long ) as boolean
+    if( k < 0 orelse k + 1 >= stmt.Count( ) ) then return false
+    if( IsWord_( text_, tokens[ stmt[k] ], "async" ) = false ) then return false
+    dim as Token n = tokens[ stmt[k + 1] ]
+    return n.Kind = TK_KEYWORD andalso ( n.Kw = KW_SUB orelse n.Kw = KW_FUNCTION )
 end function
 
 '' The first token of the next statement at or after `i` -- line ends,
@@ -932,6 +969,7 @@ private function AddSymbol( byref st as ParseState, byref name_ as string, _
     sym.IsLocal       = isLocal
     sym.IsDeclaration = isDeclaration
     sym.IsPublic      = st.PendingPublic
+    sym.IsAsync_      = st.PendingAsync andalso ( kind = SYM_FUNCTION orelse kind = SYM_METHOD )
 
     return st.Symbols_->Add( sym )
 end function
@@ -1572,6 +1610,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
         '' -- what kind of statement is it? -------------------------------------
         dim as long first_ = 0
         st.PendingPublic = false
+        st.PendingAsync  = false
 
         '' Leading modifiers only qualify what follows: `private virtual
         '' destructor Renderer( )` is a destructor body, and
@@ -1579,6 +1618,16 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
         '' either made its `end ...` look orphaned.
         while( first_ < stmt.Count( ) )
             dim as Token m = tokens[ stmt[first_] ]
+
+            '' tiko-lang's `async` (design 0022), a modifier only directly before sub or
+            '' function: `async sub Tick( )`, `private async function F( ) as T`. Anywhere
+            '' else it is a name -- `async = 1`, `async.Run( Main( ) )`.
+            if( IsAsyncModifier_( text_, tokens, stmt, first_ ) ) then
+                st.PendingAsync = true
+                first_ += 1
+                continue while
+            end if
+
             if( m.Kind <> TK_KEYWORD ) then exit while
 
             select case m.Kw
@@ -1594,6 +1643,8 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                     dim as boolean qualifies = false
                     for j as long = first_ + 1 to stmt.Count( ) - 1
                         dim as Token nxt = tokens[ stmt[j] ]
+                        '' `static async sub Go( )`: async is one more modifier.
+                        if( IsAsyncModifier_( text_, tokens, stmt, j ) ) then continue for
                         if( nxt.Kind <> TK_KEYWORD ) then exit for
                         select case nxt.Kw
                             case KW_CONST, KW_STATIC, KW_VIRTUAL, KW_ABSTRACT
@@ -1847,9 +1898,14 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                 if( st.Symbols_ <> 0 ) then
                     dim as long k = first_ + 1
 
-                    '' declare [const|static|virtual|abstract] <proc> <name>
+                    '' declare [const|static|virtual|abstract|async] <proc> <name>
                     while( k < stmt.Count( ) )
                         dim as Token m = tokens[ stmt[k] ]
+                        if( IsAsyncModifier_( text_, tokens, stmt, k ) ) then
+                            st.PendingAsync = true
+                            k += 1
+                            continue while
+                        end if
                         if( m.Kind <> TK_KEYWORD ) then exit while
                         select case m.Kw
                             case KW_CONST, KW_STATIC, KW_VIRTUAL, KW_ABSTRACT : k += 1
@@ -2087,7 +2143,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                         AddParameters( st, text_, tokens, stmt, first_ + 1, symIndex )
                     end if
 
-                    if( inInterface = false ) then PushBlock( st, head.Kw, name_, head, symIndex )
+                    if( inInterface = false ) then PushBlock( st, head.Kw, name_, head, symIndex, st.PendingAsync )
                 end if
 
             '' -- type-ish blocks ---------------------------------------------------
@@ -2321,6 +2377,15 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
             '' function( ... )` is a TYPE, `declare function` is a prototype,
             '' and `end function` is a terminator.
             dim as Token prev_ = tokens[ stmt[k - 1] ]
+
+            '' An ASYNC lambda, `var f = async function[ byval k ]( ... ) as T`: the
+            '' position is judged before the `async`.
+            dim as boolean asyncLambda = false
+            if( k - 2 >= first_ andalso IsAsyncModifier_( text_, tokens, stmt, k - 1 ) ) then
+                asyncLambda = true
+                prev_ = tokens[ stmt[k - 2] ]
+            end if
+
             dim as boolean inExpression = false
             select case prev_.Kind
                 case TK_COMMA, TK_LPAREN : inExpression = true
@@ -2329,7 +2394,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
             end select
 
             if( inExpression andalso IsLambdaHeader( text_, tokens, stmt, k ) ) then
-                PushBlock( st, t.Kw, "", t )
+                PushBlock( st, t.Kw, "", t, -1, asyncLambda )
                 openedLambda = true
             end if
         next
@@ -2414,6 +2479,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
         '' An unclosed block still gets a range, so its symbol is usable: the
         '' outline of a file being typed into should not go blank.
         CloseSymbolRange( st, frame.SymbolIndex, len(text_) )
+        RecordBody_( st, frame, len(text_) )
         Report( st, diags, frame.StartOffset, frame.EndOffset, _
                 DIAGCODE_UNCLOSED_BLOCK, _
                 DescribeFrame( frame ) & " is never closed -- expected '" & _

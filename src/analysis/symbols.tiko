@@ -11,7 +11,23 @@ end function
 
 sub SymbolTable.Clear( )
     this.Items.Clear( )
+    this.Bodies.Clear( )
 end sub
+
+function SymbolTable.InAsyncBody( byval offset as long ) as boolean
+    dim as long best = -1
+    dim as long bestSize = 0
+    for i as long = 0 to this.Bodies.Count( ) - 1
+        dim as ProcBody b = this.Bodies[i]
+        if( offset < b.Start_ orelse offset > b.End_ ) then continue for
+        if( best < 0 orelse b.End_ - b.Start_ < bestSize ) then
+            best = i
+            bestSize = b.End_ - b.Start_
+        end if
+    next
+    if( best < 0 ) then return false
+    return this.Bodies[best].IsAsync_
+end function
 
 function SymbolTable.Add( byref sym as SymbolInfo ) as long
     this.Items.Push( sym )
@@ -217,6 +233,14 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
         end if
     end if
 
+    '' An ASYNC procedure says so, and what a call to it gives: a Task, not the T its
+    '' header names (tiko-lang design 0022). A call's hover is the procedure's, so this
+    '' line is what tells a reader `Fetch( 1 )` needs an `await`.
+    dim as string task_ = AsyncTaskType( sym )
+    if( len(task_) > 0 ) then
+        keyword_ = iif( task_ = "async.Task0", "async sub ", "async function " )
+    end if
+
     dim as string out_ = "```tiko" & chr(10) & keyword_ & decl & chr(10) & "```"
 
     '' A short note about what kind of thing it is, which is what tells a
@@ -225,6 +249,15 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
     if( sym.IsDeclaration ) then out_ &= ", declared"
     if( sym.IsLocal ) then out_ &= ", local"
     out_ &= "*"
+
+    if( len(task_) > 0 ) then
+        out_ &= chr(10) & chr(10) & "A call gives `" & task_ & "`"
+        if( task_ = "async.Task0" ) then
+            out_ &= ": `await` it to run it to the end."
+        else
+            out_ &= ": `await` it for the `" & mid( task_, 16, len(task_) - 17 ) & "`."
+        end if
+    end if
 
     '' A type's derive line, and what it gives: the members it writes appear in no
     '' declaration, so the hover is where a reader learns `p1 < p2` compiles.
@@ -246,6 +279,36 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
     if( len(sym.Doc_) > 0 ) then out_ &= chr(10) & chr(10) & sym.Doc_
 
     return out_
+end function
+
+function AsyncTaskType( byref sym as SymbolInfo ) as string
+    if( sym.IsAsync_ = false ) then return ""
+
+    '' The result type follows the parameter list: the first `(` outside a string, to its
+    '' match. No list at all (`async function Now as double`) leaves the detail whole.
+    dim as string d = sym.Detail_
+    dim as long depth = 0
+    dim as long closeAt = -1
+    dim as boolean quoted = false
+    for i as long = 0 to len(d) - 1
+        dim as ubyte c = d[i]
+        if( c = 34 ) then quoted = ( quoted = false )
+        if( quoted ) then continue for
+        if( c = asc("(") ) then depth += 1
+        if( c = asc(")") ) then
+            depth -= 1
+            if( depth = 0 ) then
+                closeAt = i
+                exit for
+            end if
+        end if
+    next
+
+    dim as string rest = trim( iif( closeAt >= 0, mid( d, closeAt + 2 ), d ) )
+    if( lcase( left( rest, 3 ) ) <> "as " ) then return "async.Task0"
+    dim as string t = trim( mid( rest, 4 ) )
+    if( len(t) = 0 ) then return "async.Task0"
+    return "async.Task( of " & t & " )"
 end function
 
 '' ############################################################################

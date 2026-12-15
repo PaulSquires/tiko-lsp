@@ -29,6 +29,12 @@
 // CLASS body line, `derive equal, hash`, only where the parser can take it and a
 // name follows -- `derive as int32` is a field named derive.
 //
+// `async` (tiko-lang design 0022) is contextual as `partial` is: the keyword only where the
+// parser can take it AND `sub` or `function` follows -- `async function F( )`, `private
+// async sub`, `declare async function`, `async function[ k ]( )` (a lambda). `dim as integer
+// async`, `async = 1` and `async.Run( t )` keep it a name. `await` needs no token: it is a
+// keyword only inside an async body, which highlights.scm answers.
+//
 // `as view` ENDS AT A WORD BOUNDARY.
 //
 // tiko's view-kind type, `type Lexer as view`, is a block where `type X as Y`
@@ -62,6 +68,7 @@ enum TokenType {
     DERIVE_KW,
     INTERP_TEXT,
     INTERP_TEXT_ESCAPED,
+    ASYNC_KW,
 };
 
 // AN INTERPOLATED STRING'S TEXT, up to a hole, the closing quote or the line's end.
@@ -126,6 +133,18 @@ static bool name_follows(TSLexer *lexer) {
     if (a != 'a' || lower(lexer->lookahead) != 's') return true;
     lexer->advance(lexer, false);
     return is_ident_char(lexer->lookahead);     // `asset` is a name, `as` is not
+}
+
+// After `async`: blanks, then `sub` or `function` with no name character after it.
+static bool proc_follows(TSLexer *lexer) {
+    if (lexer->lookahead != ' ' && lexer->lookahead != '\t') return false;
+    while (lexer->lookahead == ' ' || lexer->lookahead == '\t') lexer->advance(lexer, false);
+    const char *word = lower(lexer->lookahead) == 's' ? "sub" : "function";
+    for (int i = 0; word[i]; i++) {
+        if (lower(lexer->lookahead) != word[i]) return false;
+        lexer->advance(lexer, false);
+    }
+    return !is_ident_char(lexer->lookahead);
 }
 
 // After `partial`: blanks, then `type` or `class` with no name character after it. Only that
@@ -336,6 +355,7 @@ bool tree_sitter_tiko_external_scanner_scan(void *payload, TSLexer *lexer,
     bool want_match = valid_symbols[MATCH_KW];
     bool want_match_value = valid_symbols[MATCH_VALUE_KW];
     bool want_derive = valid_symbols[DERIVE_KW];
+    bool want_async = valid_symbols[ASYNC_KW];
     if (want_interface && want_inherits && valid_symbols[EOF_LINE_END]) return false;
 
     // Inside an interpolated string, and nowhere else: no blanks are skipped, they are text.
@@ -354,7 +374,7 @@ bool tree_sitter_tiko_external_scanner_scan(void *payload, TSLexer *lexer,
         return scan_as_view(lexer);
     }
     if (!want_interface && !want_inherits && !want_partial && !want_match && !want_match_value &&
-        !want_derive) {
+        !want_derive && !want_async) {
         return false;
     }
 
@@ -382,6 +402,11 @@ bool tree_sitter_tiko_external_scanner_scan(void *payload, TSLexer *lexer,
         lexer->mark_end(lexer);
         if (!type_follows(lexer)) return false;
         lexer->result_symbol = PARTIAL_KW;
+        return true;
+    } else if (want_async && n == 5 && same(word, "async", 5)) {
+        lexer->mark_end(lexer);
+        if (!proc_follows(lexer)) return false;
+        lexer->result_symbol = ASYNC_KW;
         return true;
     } else if ((want_match || want_match_value) && n == 5 && same(word, "match", 5)) {
         lexer->mark_end(lexer);

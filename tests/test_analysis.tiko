@@ -590,6 +590,40 @@ AssertClean( "p = cast( function( ) as long, q )", "a cast to a function type op
 AssertClean( "dim as function( ) as long fp", "a function-pointer declaration opens nothing" )
 
 '' ----------------------------------------------------------------------------
+TestGroup( "parser: async and await (tiko-lang design 0022)" )
+
+'' `async` is a keyword only directly before sub/function; `await` only inside an
+'' async body. Each shape is from tiko-lang's tests/std/async and pkg/std/async.
+AssertClean( "async function Fetch( byval id as int32 ) as ustring" & LF & _
+             "    await async.Delay( 10 )" & LF & _
+             "    return " & DQ & "item" & DQ & LF & "end function", "an async function" )
+AssertClean( "async sub Tick( )" & LF & "    await async.Yield( )" & LF & "end sub", "an async sub" )
+AssertClean( "private async function Twice( byval n as int32 ) as int32" & LF & _
+             "    return ( await Count( n ) ) * 2" & LF & "end function", "after a modifier" )
+AssertClean( "public static async sub Go( )" & LF & "end sub", "after two modifiers" )
+AssertClean( "type Counter" & LF & _
+             "    n as int32" & LF & _
+             "    declare async function Next_( ) as int32" & LF & _
+             "    declare static async sub Reset( )" & LF & _
+             "end type" & LF & _
+             "async function Counter.Next_( ) as int32" & LF & _
+             "    return n" & LF & "end function", "an async method, declared and defined" )
+AssertClean( "declare async function Later( ) as int32", "an async declare opens nothing" )
+AssertClean( "var f = async function[ byval k ]( byval n as int32 ) as int32" & LF & _
+             "    await async.Yield( )" & LF & _
+             "    return k + n" & LF & "end function", "an async lambda with a capture list" )
+AssertClean( "async.Run( Main( ) )" & LF & "dim as async.Task( of int32 ) t", _
+             "async.Name is the module, not the keyword" )
+AssertClean( "dim as integer async = 1" & LF & "async = async + 1" & LF & _
+             "dim as long await = 2" & LF & "await = await * async", _
+             "outside those places both are ordinary names" )
+AssertClean( "async function P( byval s as string ) as Result( of int32, ParseErr )" & LF & _
+             "    dim as int32 v = await Parse( s )?" & LF & _
+             "    return v" & LF & "end function", "await F( )? -- the ? applies after" )
+AssertOneCode( "async function F( ) as int32" & LF & "    return 1", DIAGCODE_UNCLOSED_BLOCK, _
+               "an async function with no end function is still unclosed" )
+
+'' ----------------------------------------------------------------------------
 TestGroup( "parser: statements and END" )
 
 AssertClean( "end", "`end` alone is the END statement, not a closer" )

@@ -397,6 +397,10 @@ private function ReturnTypeText_( byref sym as SymbolInfo ) as string
             return ""
     end select
 
+    '' An ASYNC procedure's call gives a Task, not the T in its header (tiko-lang design
+    '' 0022): `var t = Fetch( 1 )` is an async.Task( of ustring ), whose members are Task's.
+    if( sym.IsAsync_ ) then return "as " & AsyncTaskType( sym )
+
     '' The return type follows the parameter list: the first `(` outside a
     '' string -- `overload alias "x" ( ... )` has one first -- to its match.
     '' No list at all (`function Now as double`) leaves the detail whole.
@@ -892,6 +896,10 @@ sub CollectCompletions( byref text_ as string, byref tokens as TokenArray, _
     AddItem( items, "match", CMP_KEYWORD, "keyword", "", CMPGROUP_KEYWORD )
     ''    `discard f( x )` the same: a statement word that is a name everywhere else.
     AddItem( items, "discard", CMP_KEYWORD, "keyword", "", CMPGROUP_KEYWORD )
+    ''    tiko-lang's `async` (before sub/function) likewise; `await` only where it is a
+    ''    keyword, inside an async body (design 0022).
+    AddItem( items, "async", CMP_KEYWORD, "keyword", "", CMPGROUP_KEYWORD )
+    if( syms.InAsyncBody( offset ) ) then AddItem( items, "await", CMP_KEYWORD, "keyword", "", CMPGROUP_KEYWORD )
 
     '' 4. the language. Last, because a reserved word is almost never what the
     ''    user is reaching for, and there are 247 of them.

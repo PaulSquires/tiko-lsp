@@ -676,6 +676,37 @@ scope
 end scope
 
 '' ----------------------------------------------------------------------------
+TestGroup( "async procedures: a call gives a Task (tiko-lang design 0022)" )
+
+scope
+    '' std/async's Task stands in here as a local type: the chain names its last segment.
+    Analyse( "type Task" & LF & "    declare sub Cancel( )" & LF & "end type" & LF & _
+             "type Customer" & LF & "    nm as string" & LF & "end type" & LF & _
+             "async function GetC( ) as Customer" & LF & "    dim as long z = aw" & LF & "    return Customer( )" & LF & "end function" & LF & _
+             "function GetPlain( ) as Customer" & LF & "end function" & LF & _
+             "sub Use( )" & LF & _
+             "    var t = GetC( )" & LF & _
+             "    var p = GetPlain( )" & LF & _
+             "    t." & LF & "    p." & LF & _
+             "    dim as long y = aw" & LF & _
+             "end sub" )
+
+    dim as long g = g_Syms.Resolve( "getc", instr( g_Src, "    t." ) )
+    if( g >= 0 ) then AssertEqStr( ReturnTypeName( g_Syms.Items[g] ), "Task", "an async function's call is a Task" )
+    CompleteAfter( "    t." )
+    AssertTrue ( Has( "Cancel" ), "var t = AsyncF( ): Task's members" )
+    AssertFalse( Has( "nm" ), "not the T it gives when awaited" )
+    CompleteAfter( "    p." )
+    AssertTrue ( Has( "nm" ), "a plain function is unchanged" )
+
+    CompleteAfter( "z = aw" )
+    AssertTrue ( Has( "await" ), "await is offered inside an async body" )
+    AssertTrue ( Has( "async" ), "and async" )
+    CompleteAfter( "y = aw" )
+    AssertFalse( Has( "await" ), "await is not offered in a plain one" )
+end scope
+
+'' ----------------------------------------------------------------------------
 TestGroup( "half-typed code" )
 
 scope
