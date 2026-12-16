@@ -44,7 +44,7 @@
   "as" "of" "extends" "field" "nomove" "mustuse" "explicit" "once"
   "channel" "link"
   "class" "interface" "inherits" "implements" "partial" "derive"
-  "async"
+  "async" "generator"
 ] @keyword
 
 [
@@ -182,8 +182,9 @@
 ; tiko-lang's `await` (design 0022) the same way: `await F( )`, `await async.Delay( ms )`.
 ; The compiler takes it as the keyword only inside an async body, and there it always has
 ; an operand; outside one `await x` is no statement, so a name after it is enough here.
+; `yield` (design 0022 P2) likewise, inside a generator body: `yield i`, `yield this.n + i`.
 (_ (identifier) @keyword . (identifier)
-  (#match? @keyword "^(?i)(discard|await)$"))
+  (#match? @keyword "^(?i)(discard|await|yield)$"))
 
 ; ...and directly in an async body, whatever follows -- `await ( t )`. A pattern cannot
 ; reach into nested blocks; the one above covers those.
@@ -191,6 +192,10 @@
   (#match? @keyword "^(?i)await$"))
 (lambda "async" (identifier) @keyword
   (#match? @keyword "^(?i)await$"))
+(procedure_definition (modifier "generator") (identifier) @keyword
+  (#match? @keyword "^(?i)yield$"))
+(lambda "generator" (identifier) @keyword
+  (#match? @keyword "^(?i)yield$"))
 
 ; tiko-lang's predeclared constant, `const nullptr as any ptr = 0`. Not a
 ; keyword -- a program may declare its own, which the grammar cannot see --

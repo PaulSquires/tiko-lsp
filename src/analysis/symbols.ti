@@ -107,6 +107,10 @@ type SymbolInfo
     '' async.Task( of T ), or async.Task0 for a sub -- and `return` in the body gives the T.
     '' Set on a procedure, body or DECLARE; false for everything else.
     IsAsync_      as boolean
+
+    '' tiko-lang's `generator function` (design 0022 P2): a call gives a
+    '' containers.Generator( of T ), and each `yield` in the body gives one T.
+    IsGenerator_  as boolean
 end type
 
 type SymbolArray as containers.Array( of SymbolInfo )
@@ -118,6 +122,7 @@ type ProcBody
     Start_   as long     '' the opening keyword
     End_     as long     '' the end of its END, or of the document when never closed
     IsAsync_ as boolean
+    IsGenerator_ as boolean   '' a generator body: where `yield` is a keyword (design 0022 P2)
 end type
 
 type ProcBodyArray as containers.Array( of ProcBody )
@@ -159,6 +164,9 @@ type SymbolTable
         '' True when the innermost procedure body around `offset` is async -- where tiko-lang
         '' reads `await` as the keyword. Outside every body, or in a plain one, false.
         declare function InAsyncBody( byval offset as long ) as boolean
+
+        '' The same for a generator body (design 0022 P2): where `yield` is a keyword.
+        declare function InGeneratorBody( byval offset as long ) as boolean
 end type
 
 '' ----------------------------------------------------------------------------
@@ -181,6 +189,10 @@ declare function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
 '' The type a call to an async procedure gives: `async.Task( of T )` for an `async function
 '' ... as T`, `async.Task0` for an `async sub`. "" when `sym` is not async.
 declare function AsyncTaskType( byref sym as SymbolInfo ) as string
+
+'' The type a call to a generator procedure gives (design 0022 P2): `containers.Generator( of
+'' T )` for a `generator function ... as T`. "" when `sym` is not a generator, or names no T.
+declare function GeneratorType( byref sym as SymbolInfo ) as string
 
 '' The hover for one of tiko-lang's fixed-width type names at `offset` --
 '' `type int32 as long` and its size; or one of its string-slice types, slice,

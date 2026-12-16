@@ -400,6 +400,9 @@ private function ReturnTypeText_( byref sym as SymbolInfo ) as string
     '' An ASYNC procedure's call gives a Task, not the T in its header (tiko-lang design
     '' 0022): `var t = Fetch( 1 )` is an async.Task( of ustring ), whose members are Task's.
     if( sym.IsAsync_ ) then return "as " & AsyncTaskType( sym )
+    ''    A GENERATOR's the same (design 0022 P2): `var g = Items( 3 )` is a
+    ''    containers.Generator( of int32 ), whose members are Generator's.
+    if( len( GeneratorType( sym ) ) > 0 ) then return "as " & GeneratorType( sym )
 
     '' The return type follows the parameter list: the first `(` outside a
     '' string -- `overload alias "x" ( ... )` has one first -- to its match.
@@ -900,6 +903,9 @@ sub CollectCompletions( byref text_ as string, byref tokens as TokenArray, _
     ''    keyword, inside an async body (design 0022).
     AddItem( items, "async", CMP_KEYWORD, "keyword", "", CMPGROUP_KEYWORD )
     if( syms.InAsyncBody( offset ) ) then AddItem( items, "await", CMP_KEYWORD, "keyword", "", CMPGROUP_KEYWORD )
+    ''    `generator` (before function) and `yield`, inside a generator body only (P2).
+    AddItem( items, "generator", CMP_KEYWORD, "keyword", "", CMPGROUP_KEYWORD )
+    if( syms.InGeneratorBody( offset ) ) then AddItem( items, "yield", CMP_KEYWORD, "keyword", "", CMPGROUP_KEYWORD )
 
     '' 4. the language. Last, because a reserved word is almost never what the
     ''    user is reaching for, and there are 247 of them.

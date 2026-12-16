@@ -1339,6 +1339,25 @@ private function IncSessionBytes( byref wsRoot as string, byref initOpts as stri
     s &= Req_( 21, "textDocument/hover", At_( asyUri, 4, 13 ) )
     s &= Req_( 22, "textDocument/hover", At_( asyUri, 5, 10 ) )
 
+    '' 23-24. tiko-lang's generators (design 0022 P2), the same way:
+    ''
+    ''     0  generator function Count( byval n as int32 ) as int32
+    ''     1      yield n
+    ''     2  end function
+    ''     3  sub Use( )
+    ''     4      var g = Count( 3 )
+    ''     5      print g
+    ''     6  end sub
+    dim as string genUri = PathToUri( wsRoot & "\generator.bas" )
+    s &= Note_( "textDocument/didOpen", "{" & Q & "textDocument" & Q & ":{" & _
+                Q & "uri" & Q & ":" & Q & genUri & Q & "," & _
+                Q & "languageId" & Q & ":" & Q & "tiko" & Q & "," & Q & "version" & Q & ":1," & _
+                Q & "text" & Q & ":" & JsonQuote( "generator function Count( byval n as int32 ) as int32" & LF & _
+                "    yield n" & LF & "end function" & LF & "sub Use( )" & LF & _
+                "    var g = Count( 3 )" & LF & "    print g" & LF & "end sub" & LF ) & "}}" )
+    s &= Req_( 23, "textDocument/hover", At_( genUri, 4, 13 ) )
+    s &= Req_( 24, "textDocument/hover", At_( genUri, 5, 10 ) )
+
     s &= Frame( "{" & Q & "jsonrpc" & Q & ":" & Q & "2.0" & Q & "," & Q & "id" & Q & ":10," & _
                 Q & "method" & Q & ":" & Q & "shutdown" & Q & "}" )
     s &= Note_( "exit", "null" )
@@ -1603,6 +1622,19 @@ private function CheckIncSession( byref path as string, byref wantSource as stri
         d.Parse( ResponseFor_( messages, 22 ) )
         AssertContains( d.Root( ).Member( "result" ).Member( "contents" ).Member( "value" ).AsString( ), _
                         "t as Task", "var t = Fetch( 1 ): t is the Task" )
+    end scope
+    scope
+        dim as JsonDoc d
+        d.Parse( ResponseFor_( messages, 23 ) )
+        dim as string md = d.Root( ).Member( "result" ).Member( "contents" ).Member( "value" ).AsString( )
+        AssertContains( md, "generator function Count", "hover on a call to a generator function says generator" )
+        AssertContains( md, "A call gives `containers.Generator( of int32 )`", "and names the Generator the call gives" )
+    end scope
+    scope
+        dim as JsonDoc d
+        d.Parse( ResponseFor_( messages, 24 ) )
+        AssertContains( d.Root( ).Member( "result" ).Member( "contents" ).Member( "value" ).AsString( ), _
+                        "g as Generator", "var g = Count( 3 ): g is the Generator" )
     end scope
 
     return TestSummary( "toolchain-header session" )

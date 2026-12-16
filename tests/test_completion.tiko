@@ -707,6 +707,37 @@ scope
 end scope
 
 '' ----------------------------------------------------------------------------
+TestGroup( "generator procedures: a call gives a Generator (tiko-lang design 0022 P2)" )
+
+scope
+    '' std/containers' Generator stands in here as a local type: the chain names its last segment.
+    Analyse( "type Generator" & LF & "    declare function GetIterator( ) as long" & LF & "end type" & LF & _
+             "type Customer" & LF & "    nm as string" & LF & "end type" & LF & _
+             "generator function AllC( ) as Customer" & LF & "    dim as long z = yi" & LF & "    yield Customer( )" & LF & "end function" & LF & _
+             "function OneC( ) as Customer" & LF & "end function" & LF & _
+             "sub Use( )" & LF & _
+             "    var g = AllC( )" & LF & _
+             "    var p = OneC( )" & LF & _
+             "    g." & LF & "    p." & LF & _
+             "    dim as long y = yi" & LF & _
+             "end sub" )
+
+    dim as long a = g_Syms.Resolve( "allc", instr( g_Src, "    g." ) )
+    if( a >= 0 ) then AssertEqStr( ReturnTypeName( g_Syms.Items[a] ), "Generator", "a generator function's call is a Generator" )
+    CompleteAfter( "    g." )
+    AssertTrue ( Has( "GetIterator" ), "var g = GenF( ): Generator's members" )
+    AssertFalse( Has( "nm" ), "not the T each yield gives" )
+    CompleteAfter( "    p." )
+    AssertTrue ( Has( "nm" ), "a plain function is unchanged" )
+
+    CompleteAfter( "z = yi" )
+    AssertTrue ( Has( "yield" ), "yield is offered inside a generator body" )
+    AssertTrue ( Has( "generator" ), "and generator" )
+    CompleteAfter( "y = yi" )
+    AssertFalse( Has( "yield" ), "yield is not offered in a plain one" )
+end scope
+
+'' ----------------------------------------------------------------------------
 TestGroup( "half-typed code" )
 
 scope

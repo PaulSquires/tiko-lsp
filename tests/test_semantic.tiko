@@ -401,6 +401,49 @@ private sub TestAsync( )
     AssertTrue( TypeAt( 13, 0 ) <> SEMTYPE_KEYWORD, "async.Run is a name" )
 end sub
 
+private sub TestGenerator( )
+    TestGroup( "tiko-lang's generator and yield, contextual keywords (design 0022 P2)" )
+
+    Analyse( "generator function Count( byval n as int32 ) as int32" & LF & _      '' line 0
+             "    yield n" & LF & _                                              '' line 1
+             "end function" & LF & _                                             '' line 2
+             "private generator function Words( ) as ustring" & LF & _           '' line 3
+             "    dim as integer generator = 2" & LF & _                         '' line 4
+             "    yield " & chr(34) & "a" & chr(34) & LF & _                               '' line 5
+             "end function" & LF & _                                             '' line 6
+             "type Bag" & LF & _                                                 '' line 7
+             "    declare generator function Items( ) as int32" & LF & _         '' line 8
+             "end type" & LF & _                                                 '' line 9
+             "var g = generator function[ byval k ]( ) as int32" & LF & _        '' line 10
+             "    yield k" & LF & _                                              '' line 11
+             "end function" & LF & _                                             '' line 12
+             "dim as int32 yield = 1" & LF & _                                   '' line 13
+             "yield = generator + yield" & LF & _                                '' line 14
+             "function Plain( ) as int32" & LF & _                               '' line 15
+             "    return yield" & LF & _                                         '' line 16
+             "end function" & LF & _                                             '' line 17
+             "async generator function S( ) as int32" & LF & _                   '' line 18
+             "end function" & LF & _                                             '' line 19
+             "generator sub NotAFunction( )" & LF & _                            '' line 20
+             "end sub" & LF )                                                    '' line 21
+
+    AssertEqInt( TypeAt( 0, 0 ), SEMTYPE_KEYWORD, "generator before function is a keyword" )
+    AssertEqInt( TypeAt( 1, 4 ), SEMTYPE_KEYWORD, "yield in a generator body is a keyword" )
+    AssertEqInt( TypeAt( 3, 8 ), SEMTYPE_KEYWORD, "after private too" )
+    AssertTrue( TypeAt( 4, 19 ) <> SEMTYPE_KEYWORD, "a local called generator, in a generator, is a name" )
+    AssertEqInt( TypeAt( 5, 4 ), SEMTYPE_KEYWORD, "yield before a string" )
+    AssertEqInt( TypeAt( 8, 12 ), SEMTYPE_KEYWORD, "after declare, in a type" )
+    AssertEqInt( TypeAt( 10, 8 ), SEMTYPE_KEYWORD, "before a generator lambda" )
+    AssertEqInt( TypeAt( 11, 4 ), SEMTYPE_KEYWORD, "yield in a generator lambda body" )
+    AssertTrue( TypeAt( 13, 13 ) <> SEMTYPE_KEYWORD, "a variable called yield is not" )
+    AssertTrue( TypeAt( 14, 0 ) <> SEMTYPE_KEYWORD, "yield = ... at file level is a name" )
+    AssertTrue( TypeAt( 14, 8 ) <> SEMTYPE_KEYWORD, "and so is generator in an expression" )
+    AssertTrue( TypeAt( 16, 11 ) <> SEMTYPE_KEYWORD, "yield in a plain function is a name" )
+    AssertEqInt( TypeAt( 18, 0 ), SEMTYPE_KEYWORD, "async before generator function is a keyword" )
+    AssertEqInt( TypeAt( 18, 6 ), SEMTYPE_KEYWORD, "and generator after it" )
+    AssertEqInt( TypeAt( 20, 0 ), SEMTYPE_KEYWORD, "generator sub (refused by the compiler) still reads as one" )
+end sub
+
 private sub TestDiscard( )
     TestGroup( "tiko-lang's discard, a contextual keyword" )
 
@@ -470,6 +513,7 @@ TestPropertySections( )
 TestMatch( )
 TestDelegate( )
 TestAsync( )
+TestGenerator( )
 TestDiscard( )
 TestDerive( )
 TestDeriveFields( )
