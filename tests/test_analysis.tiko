@@ -624,6 +624,45 @@ AssertOneCode( "async function F( ) as int32" & LF & "    return 1", DIAGCODE_UN
                "an async function with no end function is still unclosed" )
 
 '' ----------------------------------------------------------------------------
+TestGroup( "parser: generator and yield (tiko-lang design 0022 P2)" )
+
+'' `generator` is a keyword only directly before a procedure keyword; `yield` only inside a
+'' generator body. Each shape is from tiko-lang's tests/fmt/src/generator.tiko,
+'' tests/std/generator and tests/diagnostics/src/gen-*.bas.
+AssertClean( "generator function Countdown( byval n as int32 ) as int32" & LF & _
+             "    for i as int32 = n to 1 step -1" & LF & _
+             "        yield i" & LF & "    next" & LF & "end function", "a generator function" )
+AssertClean( "private generator function Words( ) as ustring" & LF & _
+             "    dim as integer generator = 2" & LF & _
+             "    yield " & DQ & "a" & DQ & LF & "end function", "after a modifier, with a local called generator" )
+AssertClean( "type Bag" & LF & _
+             "    as int32 n" & LF & _
+             "    declare generator function Items( byval k as int32 ) as int32" & LF & _
+             "    declare generator constructor( )" & LF & _
+             "end type" & LF & _
+             "generator function Bag.Items( byval k as int32 ) as int32" & LF & _
+             "    yield this.n + k" & LF & "end function", "a generator method, declared and defined" )
+AssertClean( "generator function Repeat( of T )( byval x as T, byval n as int32 ) as T" & LF & _
+             "    for i as int32 = 1 to n : yield x : next" & LF & "end function", "a generic generator" )
+AssertClean( "generator function G overload( byval n as int32 ) as int32" & LF & _
+             "    yield n" & LF & "end function", "an overloaded generator" )
+AssertClean( "sub Main( )" & LF & _
+             "    var g = generator function[ byval n ]( byval k as int32 ) as int32" & LF & _
+             "        yield k + n" & LF & _
+             "    end function" & LF & _
+             "    for each v as int32 in g( 1 )" & LF & "        print v" & LF & "    next" & LF & _
+             "end sub", "a generator lambda with a capture list" )
+AssertClean( "generator sub NotAFunction( )" & LF & "end sub" & LF & _
+             "async generator function Stream( ) as int32" & LF & "end function", _
+             "generator sub and async generator open bodies (the compiler refuses both, TKO1403/1409)" )
+AssertClean( "dim shared as int32 generator = 1" & LF & _
+             "function F( ) as int32" & LF & "    dim as int32 yield = 2" & LF & _
+             "    return generator + yield" & LF & "end function", _
+             "outside those places both are ordinary names" )
+AssertOneCode( "generator function F( ) as int32" & LF & "    yield 1", DIAGCODE_UNCLOSED_BLOCK, _
+               "a generator function with no end function is still unclosed" )
+
+'' ----------------------------------------------------------------------------
 TestGroup( "parser: statements and END" )
 
 AssertClean( "end", "`end` alone is the END statement, not a closer" )

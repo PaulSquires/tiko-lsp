@@ -24,6 +24,9 @@ type BlockFrame
 
     '' An `async` procedure or lambda body (tiko-lang design 0022): where `await` is a keyword.
     IsAsync     as boolean
+
+    '' A `generator` procedure or lambda body (design 0022 P2): where `yield` is a keyword.
+    IsGenerator as boolean
 end type
 
 type BlockStack as containers.Array( of BlockFrame )
@@ -156,6 +159,9 @@ type ParseState
     '' The statement being read has `async` before its sub/function (tiko-lang design 0022):
     '' the procedure it declares or defines is marked so, and so is the body it opens.
     PendingAsync as boolean
+
+    '' ...and `generator` (design 0022 P2): a call gives a containers.Generator( of T ).
+    PendingGenerator as boolean
 end type
 
 private function MacroOpenerKind( byref st as ParseState, byref name_ as string ) as FbKeyword
@@ -226,7 +232,8 @@ end sub
 
 private sub PushBlock( byref st as ParseState, byval kw as FbKeyword, _
                        byref name_ as string, byref tok as Token, _
-                       byval symbolIndex as long = -1, byval isAsync as boolean = false )
+                       byval symbolIndex as long = -1, byval isAsync as boolean = false, _
+                       byval isGenerator as boolean = false )
     dim as BlockFrame frame
     frame.Kind_       = kw
     frame.Name_       = name_
@@ -234,6 +241,7 @@ private sub PushBlock( byref st as ParseState, byval kw as FbKeyword, _
     frame.EndOffset   = tok.Start_ + tok.Length_
     frame.SymbolIndex = symbolIndex
     frame.IsAsync     = isAsync
+    frame.IsGenerator = isGenerator
 
     '' The opener sits at the OUTER depth; everything after it is one deeper.
     Mark( st, tok.Start_, IndentDepth( st ), IndentDepth( st ) + 1 )
@@ -308,6 +316,7 @@ private sub RecordBody_( byref st as ParseState, byref frame as BlockFrame, byva
     b.Start_   = frame.StartOffset
     b.End_     = endOffset
     b.IsAsync_ = frame.IsAsync
+    b.IsGenerator_ = frame.IsGenerator
     st.Symbols_->Bodies.Push( b )
 end sub
 
@@ -510,13 +519,32 @@ private function IsWord_( byref text_ as string, byref t as Token, byref w as st
     return lcase( TokenText( text_, t ) ) = w
 end function
 
+'' tiko-lang's `generator` (design 0022 P2): statement token `k` is the word, and the next
+'' token opens a procedure. The compiler reads it before all six kinds and then refuses every
+'' one but `function` (TKO1403), so all six are taken here. That is the only place it is a
+'' keyword; `dim as int32 generator = 1` keeps it a name.
+private function IsGeneratorModifier_( byref text_ as string, byref tokens as TokenArray, _
+                                       byref stmt as containers.Array( of long ), byval k as long ) as boolean
+    if( k < 0 orelse k + 1 >= stmt.Count( ) ) then return false
+    if( IsWord_( text_, tokens[ stmt[k] ], "generator" ) = false ) then return false
+    dim as Token n = tokens[ stmt[k + 1] ]
+    if( n.Kind <> TK_KEYWORD ) then return false
+    select case n.Kw
+        case KW_SUB, KW_FUNCTION, KW_PROPERTY, KW_CONSTRUCTOR, KW_DESTRUCTOR, KW_OPERATOR
+            return true
+    end select
+    return false
+end function
+
 '' tiko-lang's `async` (design 0022): statement token `k` is the word, and the next token is
-'' `sub` or `function`. That is the only place it is a keyword; `dim as integer async`,
-'' `async = 1` and `async.Run( t )` keep it a name.
+'' `sub` or `function` -- or `generator` before one, `async generator function`, which the
+'' compiler parses and refuses (TKO1409). That is the only place it is a keyword;
+'' `dim as integer async`, `async = 1` and `async.Run( t )` keep it a name.
 private function IsAsyncModifier_( byref text_ as string, byref tokens as TokenArray, _
                                    byref stmt as containers.Array( of long ), byval k as long ) as boolean
     if( k < 0 orelse k + 1 >= stmt.Count( ) ) then return false
     if( IsWord_( text_, tokens[ stmt[k] ], "async" ) = false ) then return false
+    if( IsGeneratorModifier_( text_, tokens, stmt, k + 1 ) ) then return true
     dim as Token n = tokens[ stmt[k + 1] ]
     return n.Kind = TK_KEYWORD andalso ( n.Kw = KW_SUB orelse n.Kw = KW_FUNCTION )
 end function
@@ -970,6 +998,7 @@ private function AddSymbol( byref st as ParseState, byref name_ as string, _
     sym.IsDeclaration = isDeclaration
     sym.IsPublic      = st.PendingPublic
     sym.IsAsync_      = st.PendingAsync andalso ( kind = SYM_FUNCTION orelse kind = SYM_METHOD )
+    sym.IsGenerator_  = st.PendingGenerator andalso ( kind = SYM_FUNCTION orelse kind = SYM_METHOD )
 
     return st.Symbols_->Add( sym )
 end function
@@ -1611,6 +1640,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
         dim as long first_ = 0
         st.PendingPublic = false
         st.PendingAsync  = false
+        st.PendingGenerator = false
 
         '' Leading modifiers only qualify what follows: `private virtual
         '' destructor Renderer( )` is a destructor body, and
@@ -1624,6 +1654,14 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
             '' else it is a name -- `async = 1`, `async.Run( Main( ) )`.
             if( IsAsyncModifier_( text_, tokens, stmt, first_ ) ) then
                 st.PendingAsync = true
+                first_ += 1
+                continue while
+            end if
+
+            '' `generator` the same way (design 0022 P2): `generator function Count( ) as T`,
+            '' `private generator function`. `generator = 1` is a name.
+            if( IsGeneratorModifier_( text_, tokens, stmt, first_ ) ) then
+                st.PendingGenerator = true
                 first_ += 1
                 continue while
             end if
@@ -1645,6 +1683,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                         dim as Token nxt = tokens[ stmt[j] ]
                         '' `static async sub Go( )`: async is one more modifier.
                         if( IsAsyncModifier_( text_, tokens, stmt, j ) ) then continue for
+                        if( IsGeneratorModifier_( text_, tokens, stmt, j ) ) then continue for
                         if( nxt.Kind <> TK_KEYWORD ) then exit for
                         select case nxt.Kw
                             case KW_CONST, KW_STATIC, KW_VIRTUAL, KW_ABSTRACT
@@ -1898,11 +1937,16 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                 if( st.Symbols_ <> 0 ) then
                     dim as long k = first_ + 1
 
-                    '' declare [const|static|virtual|abstract|async] <proc> <name>
+                    '' declare [const|static|virtual|abstract|async|generator] <proc> <name>
                     while( k < stmt.Count( ) )
                         dim as Token m = tokens[ stmt[k] ]
                         if( IsAsyncModifier_( text_, tokens, stmt, k ) ) then
                             st.PendingAsync = true
+                            k += 1
+                            continue while
+                        end if
+                        if( IsGeneratorModifier_( text_, tokens, stmt, k ) ) then
+                            st.PendingGenerator = true
                             k += 1
                             continue while
                         end if
@@ -2143,7 +2187,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                         AddParameters( st, text_, tokens, stmt, first_ + 1, symIndex )
                     end if
 
-                    if( inInterface = false ) then PushBlock( st, head.Kw, name_, head, symIndex, st.PendingAsync )
+                    if( inInterface = false ) then PushBlock( st, head.Kw, name_, head, symIndex, st.PendingAsync, st.PendingGenerator )
                 end if
 
             '' -- type-ish blocks ---------------------------------------------------
@@ -2386,6 +2430,19 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                 prev_ = tokens[ stmt[k - 2] ]
             end if
 
+            '' A GENERATOR lambda the same way (design 0022 P2),
+            '' `var g = generator function[ byval n ]( byval k as int32 ) as int32`.
+            dim as boolean generatorLambda = false
+            if( k - 2 >= first_ andalso IsGeneratorModifier_( text_, tokens, stmt, k - 1 ) ) then
+                generatorLambda = true
+                prev_ = tokens[ stmt[k - 2] ]
+                '' `async generator function[ ]( )`, refused by the compiler (TKO1409).
+                if( k - 3 >= first_ andalso IsAsyncModifier_( text_, tokens, stmt, k - 2 ) ) then
+                    asyncLambda = true
+                    prev_ = tokens[ stmt[k - 3] ]
+                end if
+            end if
+
             dim as boolean inExpression = false
             select case prev_.Kind
                 case TK_COMMA, TK_LPAREN : inExpression = true
@@ -2394,7 +2451,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
             end select
 
             if( inExpression andalso IsLambdaHeader( text_, tokens, stmt, k ) ) then
-                PushBlock( st, t.Kw, "", t, -1, asyncLambda )
+                PushBlock( st, t.Kw, "", t, -1, asyncLambda, generatorLambda )
                 openedLambda = true
             end if
         next

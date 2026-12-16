@@ -57,13 +57,24 @@ DERIVE_LINE = r'(?i)^\s*(derive)\s+' + DERIVE_WORD + (r'(?:\s*,\s*' + DERIVE_WOR
 # tiko-lang's async/await (design 0022). `async` is a keyword only directly before `sub` or
 # `function` -- `private async sub`, `declare async function`, `= async function[ k ]( )` --
 # and a name everywhere else: `dim as integer async`, `async.Run( t )`, `async = 1`.
-ASYNC_KW = r'(?i)(?<![\w.])(async)(?=\s+(?:sub|function)(?![\w$%&!#]))'
+# tiko-lang's generators (design 0022 P2): `generator` is a keyword only directly before a
+# procedure word -- `generator function`, `declare generator function`, `= generator function[
+# k ]( )`, and `generator sub`, which the compiler parses to refuse (TKO1403). `async generator
+# function` (refused, TKO1409) keeps `async` a keyword too.
+PROC_WORD = r'(?:sub|function|property|constructor|destructor|operator)(?![\w$%&!#])'
+GENERATOR_KW = r'(?i)(?<![\w.])(generator)(?=\s+' + PROC_WORD + ')'
+ASYNC_KW = (r'(?i)(?<![\w.])(async)(?=\s+(?:(?:sub|function)(?![\w$%&!#])|generator\s+'
+            + PROC_WORD + '))')
 # `await` is a keyword only inside an async body, which a line-by-line grammar cannot see.
 # There it always has an operand, and outside one `await x` is no statement, so a NAME after
 # it decides, as `match` and the tree-sitter query do: `await F( )`, `await async.Delay( 9 )`
 # -- not `await = 1`, `dim await as long`, `x = await + 1`, `x = await mod 2`.
 AWAIT_KW = (r'(?i)(?<![\w.])(await)(?=\s+(?!(?:as|is|mod|and|or|xor|not|shl|shr|andalso'
             r'|orelse|eqv|imp)(?![\w$%&!#]))[A-Za-z_])')
+# `yield` the same, inside a generator body; its operand may also be a literal -- `yield "a"`,
+# `yield 3` -- which outside one is no statement either.
+YIELD_KW = (r'(?i)(?<![\w.])(yield)(?=\s+(?:(?!(?:as|is|mod|and|or|xor|not|shl|shr|andalso'
+            r'|orelse|eqv|imp)(?![\w$%&!#]))[A-Za-z_]|["0-9]))')
 
 kw_control = alt(w for w in structural if w in control)
 kw_modifier = alt(modifiers)
@@ -186,6 +197,9 @@ g = {
                 # `async` and `await` (design 0022): ASYNC_KW and AWAIT_KW above say when.
                 {"match": ASYNC_KW, "captures": {"1": {"name": "storage.modifier.tiko"}}},
                 {"match": AWAIT_KW, "captures": {"1": {"name": "keyword.control.tiko"}}},
+                # `generator` and `yield` (design 0022 P2): GENERATOR_KW and YIELD_KW say when.
+                {"match": GENERATOR_KW, "captures": {"1": {"name": "storage.modifier.tiko"}}},
+                {"match": YIELD_KW, "captures": {"1": {"name": "keyword.control.tiko"}}},
                 # `derive equal, hash` (RFC 0019): DERIVE_LINE above says when.
                 {"match": DERIVE_LINE,
                  "captures": {str(n): {"name": "keyword.other.tiko"} for n in range(1, 7)}},
@@ -239,6 +253,20 @@ for pat, line, want in [
     (AWAIT_KW, 'dim as long await = 2 : await = await * 2', []),
     (AWAIT_KW, 'dim await as long, x = await mod 2', []),
     (AWAIT_KW, 'x.await F', []),
+    (ASYNC_KW, 'async generator function S( ) as long', [(0, 'async')]),
+    (ASYNC_KW, 'async generatorx function S( )', []),
+    (GENERATOR_KW, 'generator function Count( byval n as int32 ) as int32', [(0, 'generator')]),
+    (GENERATOR_KW, 'private generator function Words( ) as ustring', [(8, 'generator')]),
+    (GENERATOR_KW, '    declare generator function Items( ) as int32', [(12, 'generator')]),
+    (GENERATOR_KW, '    var g = generator function[ byval n ]( byval k as int32 ) as int32', [(12, 'generator')]),
+    (GENERATOR_KW, 'async generator function S( ) : GENERATOR SUB T( )', [(6, 'generator'), (32, 'GENERATOR')]),
+    (GENERATOR_KW, '    declare generator constructor( )', [(12, 'generator')]),
+    (GENERATOR_KW, 'dim as integer generator = 2 : generator = generator + 1', []),
+    (GENERATOR_KW, 'x.generator function, generator functions', []),
+    (YIELD_KW, '        yield this.n + i', [(8, 'yield')]),
+    (YIELD_KW, '    yield "a" : yield 3 : yield k', [(4, 'yield'), (16, 'yield'), (26, 'yield')]),
+    (YIELD_KW, 'dim as int32 yield = 2 : yield = yield * 2', []),
+    (YIELD_KW, 'dim yield as long, x = yield mod 2, y = x.yield z', []),
 ]:
     got = spans(pat, line)
     assert got == want, (line, got, want)

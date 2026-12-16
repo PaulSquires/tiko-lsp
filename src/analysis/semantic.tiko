@@ -152,12 +152,38 @@ private function IsAsyncKeyword( byref text_ as string, byref tokens as TokenArr
     dim as string w = lcase( TokenText( text_, tokens[i] ) )
     if( w = "async" ) then
         if( i + 1 >= tokens.Count( ) ) then return false
+        '' `async generator function`, parsed and refused (TKO1409): one more word between.
+        if( i + 2 < tokens.Count( ) andalso tokens[i + 1].Kind = TK_IDENT andalso _
+            lcase( TokenText( text_, tokens[i + 1] ) ) = "generator" ) then i += 1
         if( tokens[i + 1].Kind <> TK_KEYWORD ) then return false
         return tokens[i + 1].Kw = KW_SUB orelse tokens[i + 1].Kw = KW_FUNCTION
     end if
     if( w <> "await" ) then return false
     if( IsMemberAccess( text_, tokens, i ) ) then return false
     return symbols.InAsyncBody( tokens[i].Start_ )
+end function
+
+'' tiko-lang's generators (design 0022 P2). `generator` is a keyword only directly before a
+'' procedure keyword -- `private generator function`, `declare generator function`,
+'' `generator function[ k ]( )`, and `generator sub`, which the compiler parses to refuse
+'' (TKO1403) -- and `yield` only inside a generator body, innermost body deciding.
+'' Anywhere else both are names: `dim as int32 generator = 1`, `dim as int32 yield`.
+private function IsGeneratorKeyword( byref text_ as string, byref tokens as TokenArray, _
+                                     byref symbols as SymbolTable, byval i as long ) as boolean
+    dim as string w = lcase( TokenText( text_, tokens[i] ) )
+    if( w = "generator" ) then
+        if( IsMemberAccess( text_, tokens, i ) ) then return false
+        if( i + 1 >= tokens.Count( ) ) then return false
+        if( tokens[i + 1].Kind <> TK_KEYWORD ) then return false
+        select case tokens[i + 1].Kw
+            case KW_SUB, KW_FUNCTION, KW_PROPERTY, KW_CONSTRUCTOR, KW_DESTRUCTOR, KW_OPERATOR
+                return true
+        end select
+        return false
+    end if
+    if( w <> "yield" ) then return false
+    if( IsMemberAccess( text_, tokens, i ) ) then return false
+    return symbols.InGeneratorBody( tokens[i].Start_ )
 end function
 
 '' tiko-lang's `discard f( x )`, a call whose must-use result (TKO1151) is dropped on purpose:
@@ -290,6 +316,7 @@ sub ComputeSemanticTokens( byref text_ as string, byref idx as LineIndex, _
                 if( IsSetSection( text_, xt, i ) orelse IsMatchKeyword( text_, xt, i ) orelse _
                     IsDelegateKeyword( text_, xt, i ) orelse IsDiscardKeyword( text_, xt, i ) orelse _
                     IsAsyncKeyword( text_, xt, symbols, i ) orelse _
+                    IsGeneratorKeyword( text_, xt, symbols, i ) orelse _
                     IsDeriveKeyword( text_, xt, symbols, i ) ) then
                     packed = SEMTYPE_KEYWORD * 16
                 elseif( declAt.TryGet( tok.Start_, packed ) = false ) then

@@ -826,6 +826,76 @@ scope
 end scope
 
 '' ----------------------------------------------------------------------------
+TestGroup( "generator procedures (tiko-lang design 0022 P2)" )
+
+scope
+    Analyse( "#import " & DQ & "std/containers" & DQ & LF & _
+             "generator function Count( byval n as int32 ) as int32" & LF & _
+             "    yield n" & LF & _
+             "    var h = function( byval q as long ) as long" & LF & _
+             "        return q" & LF & _
+             "    end function" & LF & _
+             "    yield n + 1" & LF & _
+             "end function" & LF & _
+             "type Bag" & LF & _
+             "    declare generator function Items( ) as ustring" & LF & _
+             "end type" & LF & _
+             "generator function Repeat( of T )( byval x as T, byval k as int32 ) as T" & LF & _
+             "    yield x" & LF & _
+             "end function" & LF & _
+             "async function Later( ) as int32" & LF & _
+             "    return 1" & LF & _
+             "end function" & LF & _
+             "function Plain( ) as long" & LF & _
+             "    dim as long yield = 1" & LF & _
+             "    return yield" & LF & _
+             "end function" & LF & _
+             "var g = generator function[ byval k ]( byval m as int32 ) as int32" & LF & _
+             "    yield k + m" & LF & _
+             "end function" & LF & _
+             "dim as int32 generator = 3" & LF )
+
+    dim as long co = Expect( "Count", SYM_FUNCTION, "a generator function is a procedure" )
+    AssertTrue( S_(co).IsGenerator_, "marked generator" )
+    AssertFalse( S_(co).IsAsync_, "and not async" )
+    AssertEqStr( GeneratorType( S_(co) ), "containers.Generator( of int32 )", "a call gives containers.Generator( of T )" )
+
+    dim as long it = Expect( "Items", SYM_METHOD, "declare generator function in a type is a method" )
+    AssertTrue( S_(it).IsGenerator_, "marked generator" )
+    AssertEqStr( GeneratorType( S_(it) ), "containers.Generator( of ustring )", "a method's Generator" )
+
+    dim as long rp = Expect( "Repeat (of T)", SYM_FUNCTION, "a generic generator" )
+    AssertEqStr( GeneratorType( S_(rp) ), "containers.Generator( of T )", "past the (of T) to the result" )
+
+    dim as long la = Expect( "Later", SYM_FUNCTION, "an async function" )
+    AssertFalse( S_(la).IsGenerator_, "is not a generator" )
+    AssertEqStr( GeneratorType( S_(la) ), "", "and has no Generator type" )
+
+    dim as long pl = Expect( "Plain", SYM_FUNCTION, "a plain function" )
+    AssertFalse( S_(pl).IsGenerator_, "is not a generator" )
+    AssertFalse( S_( IndexOfName( "n" ) ).IsGenerator_, "nor is a parameter of a generator" )
+    Expect( "generator", SYM_VARIABLE, "a variable called generator is still a variable" )
+
+    dim as string h = SymbolHoverMarkdown( S_(co) )
+    AssertContains( h, "generator function Count (byval n as int32) as int32", "hover shows generator function" )
+    AssertContains( h, "A call gives `containers.Generator( of int32 )`", "and the call's Generator type" )
+    AssertContains( h, "one `int32` per `yield`", "and what each yield gives" )
+    AssertFalse( instr( SymbolHoverMarkdown( S_(pl) ), "generator" ) > 0, "a plain function's hover never says generator" )
+    AssertFalse( instr( SymbolHoverMarkdown( S_(la) ), "generator" ) > 0, "nor an async one's" )
+
+    '' Where `yield` is a keyword: inside a generator body only, innermost body deciding.
+    AssertTrue( g_Syms.InGeneratorBody( ByteAt( "yield n" & LF ) ), "yield in a generator function body" )
+    AssertFalse( g_Syms.InGeneratorBody( ByteAt( "return q" ) ), "not in a plain lambda inside it" )
+    AssertTrue( g_Syms.InGeneratorBody( ByteAt( "yield n + 1" ) ), "and again after that lambda ends" )
+    AssertTrue( g_Syms.InGeneratorBody( ByteAt( "yield x" ) ), "in a generic generator" )
+    AssertFalse( g_Syms.InGeneratorBody( ByteAt( "return 1" ) ), "not in an async function" )
+    AssertFalse( g_Syms.InAsyncBody( ByteAt( "yield n" & LF ) ), "and a generator body is not async" )
+    AssertFalse( g_Syms.InGeneratorBody( ByteAt( "yield = 1" ) ), "not in a plain function" )
+    AssertTrue( g_Syms.InGeneratorBody( ByteAt( "yield k + m" ) ), "in a generator lambda" )
+    AssertFalse( g_Syms.InGeneratorBody( ByteAt( "dim as int32 generator" ) ), "not at file level" )
+end scope
+
+'' ----------------------------------------------------------------------------
 TestGroup( "half-typed code" )
 
 scope

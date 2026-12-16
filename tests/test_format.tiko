@@ -56,6 +56,21 @@ private sub TestIndent( )
                  "    end function" & LF & "    return 1" & LF & "end function" & LF, _
                  "an async function and an async lambda are indented as bodies" )
 
+    '' ...and generators (design 0022 P2): tiko-lang's tests/fmt/src/generator.tiko.
+    AssertEqStr( Fmt( "type Bag" & LF & "  as int32 n" & LF & _
+                      "    declare generator function Items( byval k as int32 ) as int32" & LF & "end type" & LF & _
+                      "generator function Bag.Items( byval k as int32 ) as int32" & LF & _
+                      "for i as int32 = 1 to k" & LF & "      yield this.n + i" & LF & "  next" & LF & "end function" & LF & _
+                      "sub Main( )" & LF & "  var g = generator function[ byval n ]( byval k as int32 ) as int32" & LF & _
+                      "yield k" & LF & "    end function" & LF & "end sub" & LF ), _
+                 "type Bag" & LF & "    as int32 n" & LF & _
+                 "    declare generator function Items( byval k as int32 ) as int32" & LF & "end type" & LF & _
+                 "generator function Bag.Items( byval k as int32 ) as int32" & LF & _
+                 "    for i as int32 = 1 to k" & LF & "        yield this.n + i" & LF & "    next" & LF & "end function" & LF & _
+                 "sub Main( )" & LF & "    var g = generator function[ byval n ]( byval k as int32 ) as int32" & LF & _
+                 "        yield k" & LF & "    end function" & LF & "end sub" & LF, _
+                 "a generator method and a generator lambda are indented as bodies" )
+
     AssertEqStr( Fmt( "sub Go_( )" & LF & _
                       "        print 1" & LF & _
                       "  end sub" & LF ), _

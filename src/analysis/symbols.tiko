@@ -14,19 +14,31 @@ sub SymbolTable.Clear( )
     this.Bodies.Clear( )
 end sub
 
-function SymbolTable.InAsyncBody( byval offset as long ) as boolean
+'' The innermost body around `offset`, or -1.
+private function InnermostBody_( byref bodies as ProcBodyArray, byval offset as long ) as long
     dim as long best = -1
     dim as long bestSize = 0
-    for i as long = 0 to this.Bodies.Count( ) - 1
-        dim as ProcBody b = this.Bodies[i]
+    for i as long = 0 to bodies.Count( ) - 1
+        dim as ProcBody b = bodies[i]
         if( offset < b.Start_ orelse offset > b.End_ ) then continue for
         if( best < 0 orelse b.End_ - b.Start_ < bestSize ) then
             best = i
             bestSize = b.End_ - b.Start_
         end if
     next
+    return best
+end function
+
+function SymbolTable.InAsyncBody( byval offset as long ) as boolean
+    dim as long best = InnermostBody_( this.Bodies, offset )
     if( best < 0 ) then return false
     return this.Bodies[best].IsAsync_
+end function
+
+function SymbolTable.InGeneratorBody( byval offset as long ) as boolean
+    dim as long best = InnermostBody_( this.Bodies, offset )
+    if( best < 0 ) then return false
+    return this.Bodies[best].IsGenerator_
 end function
 
 function SymbolTable.Add( byref sym as SymbolInfo ) as long
@@ -241,6 +253,10 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
         keyword_ = iif( task_ = "async.Task0", "async sub ", "async function " )
     end if
 
+    '' A GENERATOR the same way (design 0022 P2): a call gives the Generator `for each` walks.
+    dim as string gen_ = GeneratorType( sym )
+    if( len(gen_) > 0 ) then keyword_ = "generator function "
+
     dim as string out_ = "```tiko" & chr(10) & keyword_ & decl & chr(10) & "```"
 
     '' A short note about what kind of thing it is, which is what tells a
@@ -257,6 +273,10 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
         else
             out_ &= ": `await` it for the `" & mid( task_, 16, len(task_) - 17 ) & "`."
         end if
+    end if
+    if( len(gen_) > 0 ) then
+        out_ &= chr(10) & chr(10) & "A call gives `" & gen_ & "`: `for each` walks it, one `" & _
+                mid( gen_, 26, len(gen_) - 27 ) & "` per `yield`."
     end if
 
     '' A type's derive line, and what it gives: the members it writes appear in no
@@ -281,11 +301,11 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
     return out_
 end function
 
-function AsyncTaskType( byref sym as SymbolInfo ) as string
-    if( sym.IsAsync_ = false ) then return ""
-
+'' A procedure's result type, the T of its `as T`, or "" for none (a sub).
+private function ResultTypeOf_( byref sym as SymbolInfo ) as string
     '' The result type follows the parameter list: the first `(` outside a string, to its
-    '' match. No list at all (`async function Now as double`) leaves the detail whole.
+    '' match -- and a generic's `(of T)` comes first, so a `(` right after a list is one more
+    '' list. No list at all (`async function Now as double`) leaves the detail whole.
     dim as string d = sym.Detail_
     dim as long depth = 0
     dim as long closeAt = -1
@@ -299,16 +319,28 @@ function AsyncTaskType( byref sym as SymbolInfo ) as string
             depth -= 1
             if( depth = 0 ) then
                 closeAt = i
-                exit for
+                if( left( ltrim( mid( d, i + 2 ) ), 1 ) <> "(" ) then exit for
             end if
         end if
     next
 
     dim as string rest = trim( iif( closeAt >= 0, mid( d, closeAt + 2 ), d ) )
-    if( lcase( left( rest, 3 ) ) <> "as " ) then return "async.Task0"
-    dim as string t = trim( mid( rest, 4 ) )
+    if( lcase( left( rest, 3 ) ) <> "as " ) then return ""
+    return trim( mid( rest, 4 ) )
+end function
+
+function AsyncTaskType( byref sym as SymbolInfo ) as string
+    if( sym.IsAsync_ = false ) then return ""
+    dim as string t = ResultTypeOf_( sym )
     if( len(t) = 0 ) then return "async.Task0"
     return "async.Task( of " & t & " )"
+end function
+
+function GeneratorType( byref sym as SymbolInfo ) as string
+    if( sym.IsGenerator_ = false ) then return ""
+    dim as string t = ResultTypeOf_( sym )
+    if( len(t) = 0 ) then return ""
+    return "containers.Generator( of " & t & " )"
 end function
 
 '' ############################################################################

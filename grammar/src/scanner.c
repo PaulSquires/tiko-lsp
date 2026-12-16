@@ -35,6 +35,12 @@
 // async`, `async = 1` and `async.Run( t )` keep it a name. `await` needs no token: it is a
 // keyword only inside an async body, which highlights.scm answers.
 //
+// `generator` (design 0022 P2) the same way: the keyword only directly before a procedure
+// word -- `generator function F( )`, `declare generator function`, `generator function[ k ](
+// )`, and `generator sub`, which the compiler parses to refuse (TKO1403). `async generator
+// function` (refused, TKO1409) makes `async` the keyword too. `dim as int32 generator = 1`
+// keeps it a name; `yield`, like `await`, is highlights.scm's.
+//
 // `as view` ENDS AT A WORD BOUNDARY.
 //
 // tiko's view-kind type, `type Lexer as view`, is a block where `type X as Y`
@@ -69,6 +75,7 @@ enum TokenType {
     INTERP_TEXT,
     INTERP_TEXT_ESCAPED,
     ASYNC_KW,
+    GENERATOR_KW,
 };
 
 // AN INTERPOLATED STRING'S TEXT, up to a hole, the closing quote or the line's end.
@@ -135,16 +142,41 @@ static bool name_follows(TSLexer *lexer) {
     return is_ident_char(lexer->lookahead);     // `asset` is a name, `as` is not
 }
 
-// After `async`: blanks, then `sub` or `function` with no name character after it.
-static bool proc_follows(TSLexer *lexer) {
-    if (lexer->lookahead != ' ' && lexer->lookahead != '\t') return false;
+// After a modifier: blanks, then a whole word, which is matched against `words` (lower case,
+// NULL-ended). Its index there, or -1.
+static int word_follows(TSLexer *lexer, const char *const *words) {
+    if (lexer->lookahead != ' ' && lexer->lookahead != '\t') return -1;
     while (lexer->lookahead == ' ' || lexer->lookahead == '\t') lexer->advance(lexer, false);
-    const char *word = lower(lexer->lookahead) == 's' ? "sub" : "function";
-    for (int i = 0; word[i]; i++) {
-        if (lower(lexer->lookahead) != word[i]) return false;
+    char w[12];
+    int n = 0;
+    while (is_ident_char(lexer->lookahead)) {
+        if (n == 11) return -1;
+        w[n++] = (char)lower(lexer->lookahead);
         lexer->advance(lexer, false);
     }
-    return !is_ident_char(lexer->lookahead);
+    for (int i = 0; words[i]; i++) {
+        int k = 0;
+        while (words[i][k] && k < n && words[i][k] == w[k]) k++;
+        if (k == n && !words[i][k]) return i;
+    }
+    return -1;
+}
+
+static const char *const PROC_WORDS[] = {
+    "sub", "function", "property", "constructor", "destructor", "operator", NULL,
+};
+static const char *const ASYNC_NEXT[] = { "sub", "function", "generator", NULL };
+
+// After `generator`: one of the six procedure words.
+static bool proc_follows(TSLexer *lexer) {
+    return word_follows(lexer, PROC_WORDS) >= 0;
+}
+
+// After `async`: `sub` or `function`, or `generator` and then a procedure word.
+static bool async_follows(TSLexer *lexer) {
+    int i = word_follows(lexer, ASYNC_NEXT);
+    if (i < 0) return false;
+    return i < 2 || proc_follows(lexer);
 }
 
 // After `partial`: blanks, then `type` or `class` with no name character after it. Only that
@@ -356,6 +388,7 @@ bool tree_sitter_tiko_external_scanner_scan(void *payload, TSLexer *lexer,
     bool want_match_value = valid_symbols[MATCH_VALUE_KW];
     bool want_derive = valid_symbols[DERIVE_KW];
     bool want_async = valid_symbols[ASYNC_KW];
+    bool want_generator = valid_symbols[GENERATOR_KW];
     if (want_interface && want_inherits && valid_symbols[EOF_LINE_END]) return false;
 
     // Inside an interpolated string, and nowhere else: no blanks are skipped, they are text.
@@ -374,7 +407,7 @@ bool tree_sitter_tiko_external_scanner_scan(void *payload, TSLexer *lexer,
         return scan_as_view(lexer);
     }
     if (!want_interface && !want_inherits && !want_partial && !want_match && !want_match_value &&
-        !want_derive && !want_async) {
+        !want_derive && !want_async && !want_generator) {
         return false;
     }
 
@@ -405,8 +438,13 @@ bool tree_sitter_tiko_external_scanner_scan(void *payload, TSLexer *lexer,
         return true;
     } else if (want_async && n == 5 && same(word, "async", 5)) {
         lexer->mark_end(lexer);
-        if (!proc_follows(lexer)) return false;
+        if (!async_follows(lexer)) return false;
         lexer->result_symbol = ASYNC_KW;
+        return true;
+    } else if (want_generator && n == 9 && same(word, "generator", 9)) {
+        lexer->mark_end(lexer);
+        if (!proc_follows(lexer)) return false;
+        lexer->result_symbol = GENERATOR_KW;
         return true;
     } else if ((want_match || want_match_value) && n == 5 && same(word, "match", 5)) {
         lexer->mark_end(lexer);
