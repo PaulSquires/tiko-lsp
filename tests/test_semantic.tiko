@@ -444,6 +444,38 @@ private sub TestGenerator( )
     AssertEqInt( TypeAt( 20, 0 ), SEMTYPE_KEYWORD, "generator sub (refused by the compiler) still reads as one" )
 end sub
 
+private sub TestAsyncStream( )
+    TestGroup( "tiko-lang's async streams: async generator, for each await (design 0022 P7)" )
+
+    Analyse( "async generator function Ticks( byval n as int32 ) as int32" & LF & _  '' line 0
+             "    yield await G( n )" & LF & _                                    '' line 1
+             "end function" & LF & _                                             '' line 2
+             "async sub Main( )" & LF & _                                        '' line 3
+             "    for each await t in Ticks( 3 )" & LF & _                        '' line 4
+             "        print t" & LF & _                                          '' line 5
+             "    next" & LF & _                                                 '' line 6
+             "end sub" & LF & _                                                  '' line 7
+             "sub Plain( )" & LF & _                                             '' line 8
+             "    for each await in xs" & LF & _                                 '' line 9
+             "    next" & LF & _                                                 '' line 10
+             "    for each await w in xs" & LF & _                               '' line 11
+             "    next" & LF & _                                                 '' line 12
+             "    for each await ( a, b ) in xs" & LF & _                        '' line 13
+             "    next" & LF & _                                                 '' line 14
+             "end sub" & LF )                                                    '' line 15
+
+    AssertEqInt( TypeAt( 0, 0 ), SEMTYPE_KEYWORD, "async before generator function is a keyword" )
+    AssertEqInt( TypeAt( 0, 6 ), SEMTYPE_KEYWORD, "and generator" )
+    AssertEqInt( TypeAt( 1, 4 ), SEMTYPE_KEYWORD, "yield in an async generator body" )
+    AssertEqInt( TypeAt( 1, 10 ), SEMTYPE_KEYWORD, "and await" )
+    AssertEqInt( TypeAt( 4, 13 ), SEMTYPE_KEYWORD, "for each await in an async body" )
+    AssertEqInt( TypeAt( 4, 19 ), SEMTYPE_VARIABLE, "its element is a variable" )
+    AssertEqInt( TypeAt( 5, 14 ), SEMTYPE_VARIABLE, "and so at its use" )
+    AssertTrue( TypeAt( 9, 13 ) <> SEMTYPE_KEYWORD, "for each await in xs: a variable named await" )
+    AssertEqInt( TypeAt( 11, 13 ), SEMTYPE_KEYWORD, "outside an async body before a name (TKO1410)" )
+    AssertEqInt( TypeAt( 13, 13 ), SEMTYPE_KEYWORD, "and before a name list (TKO1412)" )
+end sub
+
 private sub TestDiscard( )
     TestGroup( "tiko-lang's discard, a contextual keyword" )
 
@@ -514,6 +546,7 @@ TestMatch( )
 TestDelegate( )
 TestAsync( )
 TestGenerator( )
+TestAsyncStream( )
 TestDiscard( )
 TestDerive( )
 TestDeriveFields( )

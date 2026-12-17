@@ -146,13 +146,15 @@ module.exports = grammar({
 
   // `interface` and `inherits` are contextual: src/scanner.c says why.
   // `match` too, as two tokens -- the statement form and the value form. And `derive`,
-  // and `async`, and `generator`.
+  // and `async`, and `generator`, and `for each await`'s two words.
   externals: $ => [$._eof, $._interface_kw, $._inherits_kw, $._as_view_kw, $._partial_kw,
                    $._match_kw, $._match_value_kw, $._derive_kw,
                    // An interpolated string's text, for $"..." and for !$"...": the
                    // scanner tells '""' (a quote) from the closing '"', and '{{' from a hole.
                    $._interp_text, $._interp_text_escaped,
-                   $._async_kw, $._generator_kw],
+                   $._async_kw, $._generator_kw,
+                   // `for each await` (design 0022 P7): `each`, then `await`.
+                   $._each_kw, $._for_await_kw],
 
   word: $ => $._word,
 
@@ -895,6 +897,9 @@ module.exports = grammar({
     // which is what fbc does.
     for_statement: $ => prec.right(seq(
       kw('for'),
+      // tiko-lang's async walk (design 0022 P7), `for each await v [as T] in s`: contextual,
+      // src/scanner.c says when. A plain `for each v in xs` keeps `each` a name, as before.
+      optional(seq(alias($._each_kw, 'each'), alias($._for_await_kw, 'await'))),
       field('variable', $._atoms),
       $._line_end,
       repeat($._body_item),

@@ -243,7 +243,8 @@ end function
 private function VarHover_( byref srv as Server, byval doc as TextDocumentPtr, _
                             byval symIndex as long ) as string
     dim as SymbolInfo sym = doc->Symbols( ).Items[symIndex]
-    if( sym.Kind_ <> SYM_VARIABLE orelse len(sym.Detail_) > 0 orelse len(sym.Init_) = 0 ) then
+    if( sym.Kind_ <> SYM_VARIABLE orelse len(sym.Detail_) > 0 orelse _
+        ( len(sym.Init_) = 0 andalso len(sym.EachSeq_) = 0 ) ) then
         return ValueHover_( sym, doc->FilePath( ) )
     end if
 
@@ -252,6 +253,17 @@ private function VarHover_( byref srv as Server, byval doc as TextDocumentPtr, _
     '' index is there, the `var` shows as it is.
     if( IndexBuildPending( ) andalso IndexBuildReady( ) = false ) then return SymbolHoverMarkdown( sym )
     EnsureWorkspaceIndex( srv )
+
+    '' THE ELEMENT of `for each await v in s` (tiko-lang design 0022 P7): the T of the stream
+    '' it walks, `s.GetAsyncIterator( ).Value( )`'s type -- written out as the compiler reads it.
+    if( len(sym.EachSeq_) > 0 ) then
+        dim as string elem = EachElementTypeText( srv, doc, symIndex )
+        if( len(elem) = 0 ) then return SymbolHoverMarkdown( sym )
+        sym.Detail_ = "as " & elem
+        return SymbolHoverMarkdown( sym ) & chr(10) & chr(10) & _
+               "An element of the stream `for each await` walks: `" & sym.EachSeq_ & "`."
+    end if
+
     dim as long ptrs = 0
     dim as string typeName = VarInitTypeName( srv, doc, symIndex, ptrs )
     if( len(typeName) = 0 ) then return SymbolHoverMarkdown( sym )

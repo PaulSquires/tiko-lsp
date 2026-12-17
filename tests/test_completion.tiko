@@ -738,6 +738,50 @@ scope
 end scope
 
 '' ----------------------------------------------------------------------------
+TestGroup( "async streams: a call gives an AsyncStream, for each await its element (design 0022 P7)" )
+
+scope
+    '' std/async's AsyncStream stands in here as a local type; Feed walks by the protocol alone.
+    Analyse( "type AsyncStream" & LF & "    declare function GetAsyncIterator( ) as long" & LF & "end type" & LF & _
+             "type Customer" & LF & "    nm as string" & LF & "end type" & LF & _
+             "type LineIter" & LF & "    declare function MoveNextAsync( ) as long" & LF & _
+             "    declare function Value( ) byref as Customer" & LF & "end type" & LF & _
+             "type Feed" & LF & "    declare function GetAsyncIterator( ) as LineIter" & LF & "end type" & LF & _
+             "async generator function AllC( ) as Customer" & LF & "    yield Customer( )" & LF & "end function" & LF & _
+             "async sub Use( )" & LF & _
+             "    dim as Feed fd" & LF & _
+             "    var s = AllC( )" & LF & _
+             "    s." & LF & _
+             "    for each await c in AllC( )" & LF & "        c." & LF & "    next" & LF & _
+             "    for each await d in s" & LF & "        d." & LF & "    next" & LF & _
+             "    for each await e in fd" & LF & "        e." & LF & "    next" & LF & _
+             "end sub" )
+
+    dim as long a = g_Syms.Resolve( "allc", instr( g_Src, "    s." ) )
+    if( a >= 0 ) then AssertEqStr( ReturnTypeName( g_Syms.Items[a] ), "AsyncStream", "an async generator's call is an AsyncStream" )
+    CompleteAfter( "    s." )
+    AssertTrue ( Has( "GetAsyncIterator" ), "var s = StreamF( ): AsyncStream's members" )
+    AssertFalse( Has( "nm" ), "not the T each yield gives" )
+    '' Each is Customer's list alone: an unresolved base would offer every member in the file.
+    CompleteAfter( "        c." )
+    AssertTrue ( Has( "nm" ) andalso Has( "Value" ) = false, "for each await c in StreamF( ): c is the stream's T" )
+    CompleteAfter( "        d." )
+    AssertTrue ( Has( "nm" ) andalso Has( "Value" ) = false, "through a var holding the stream" )
+    CompleteAfter( "        e." )
+    AssertTrue ( Has( "nm" ) andalso Has( "Value" ) = false, "and by the protocol: GetAsyncIterator( ), then Value( )" )
+
+    AssertEqStr( StreamElementType( g_Syms, g_Syms.Resolve( "c", instr( g_Src, "        c." ) ) ), "Customer", _
+                 "the element's type text" )
+    AssertEqStr( StreamElementType( g_Syms, g_Syms.Resolve( "e", instr( g_Src, "        e." ) ) ), "Customer", _
+                 "byref dropped from Value( )" )
+end scope
+
+AssertEqStr( StreamElementOfText( "async.AsyncStream( of int32 )" ), "int32", "AsyncStream( of T ) gives T" )
+AssertEqStr( StreamElementOfText( "AsyncIter( of Pair( of long, long ) )" ), "Pair( of long, long )", "AsyncIter, a generic T" )
+AssertEqStr( StreamElementOfText( "containers.Generator( of int32 )" ), "", "a Generator is no async stream" )
+AssertEqStr( StreamElementOfText( "MyAsyncStreams.Thing( of int32 )" ), "", "the type's own name decides" )
+
+'' ----------------------------------------------------------------------------
 TestGroup( "half-typed code" )
 
 scope

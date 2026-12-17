@@ -114,7 +114,7 @@ end function
     (identifier)))
 
 ================================================================================
-a generic generator; generator sub and async generator parse (the compiler refuses them)
+a generic generator; generator sub (the compiler refuses it) and an async generator parse
 ================================================================================
 
 generator function Repeat( of T )( byval x as T, byval n as int32 ) as T

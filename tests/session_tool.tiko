@@ -1358,6 +1358,37 @@ private function IncSessionBytes( byref wsRoot as string, byref initOpts as stri
     s &= Req_( 23, "textDocument/hover", At_( genUri, 4, 13 ) )
     s &= Req_( 24, "textDocument/hover", At_( genUri, 5, 10 ) )
 
+    '' 25-28. tiko-lang's async streams (design 0022 P7):
+    ''
+    ''     0  type Pt
+    ''     1      x as int32
+    ''     2  end type
+    ''     3  async generator function Ticks( byval n as int32 ) as Pt
+    ''     4      yield Pt( )
+    ''     5  end function
+    ''     6  async sub Use( )
+    ''     7      var s = Ticks( 3 )
+    ''     8      for each await p in s
+    ''     9          print p.x
+    ''    10      next
+    ''    11  end sub
+    ''
+    '' A call's hover names the AsyncStream (25); the element `p` is a Pt, the stream's T, at its
+    '' declaration (26) and its use (27); `p.` offers Pt's members (28).
+    dim as string strUri = PathToUri( wsRoot & "\stream.bas" )
+    s &= Note_( "textDocument/didOpen", "{" & Q & "textDocument" & Q & ":{" & _
+                Q & "uri" & Q & ":" & Q & strUri & Q & "," & _
+                Q & "languageId" & Q & ":" & Q & "tiko" & Q & "," & Q & "version" & Q & ":1," & _
+                Q & "text" & Q & ":" & JsonQuote( "type Pt" & LF & "    x as int32" & LF & "end type" & LF & _
+                "async generator function Ticks( byval n as int32 ) as Pt" & LF & _
+                "    yield Pt( )" & LF & "end function" & LF & "async sub Use( )" & LF & _
+                "    var s = Ticks( 3 )" & LF & "    for each await p in s" & LF & _
+                "        print p.x" & LF & "    next" & LF & "end sub" & LF ) & "}}" )
+    s &= Req_( 25, "textDocument/hover", At_( strUri, 7, 13 ) )
+    s &= Req_( 26, "textDocument/hover", At_( strUri, 8, 19 ) )
+    s &= Req_( 27, "textDocument/hover", At_( strUri, 9, 14 ) )
+    s &= Req_( 28, "textDocument/completion", At_( strUri, 9, 16 ) )
+
     s &= Frame( "{" & Q & "jsonrpc" & Q & ":" & Q & "2.0" & Q & "," & Q & "id" & Q & ":10," & _
                 Q & "method" & Q & ":" & Q & "shutdown" & Q & "}" )
     s &= Note_( "exit", "null" )
@@ -1635,6 +1666,36 @@ private function CheckIncSession( byref path as string, byref wantSource as stri
         d.Parse( ResponseFor_( messages, 24 ) )
         AssertContains( d.Root( ).Member( "result" ).Member( "contents" ).Member( "value" ).AsString( ), _
                         "g as Generator", "var g = Count( 3 ): g is the Generator" )
+    end scope
+    scope
+        dim as JsonDoc d
+        d.Parse( ResponseFor_( messages, 25 ) )
+        dim as string md = d.Root( ).Member( "result" ).Member( "contents" ).Member( "value" ).AsString( )
+        AssertContains( md, "async generator function Ticks", "hover on a call to an async generator says so" )
+        AssertContains( md, "A call gives `async.AsyncStream( of Pt )`", "and names the AsyncStream the call gives" )
+        AssertFalse( instr( md, "Task" ) > 0, "not a Task" )
+    end scope
+    scope
+        dim as JsonDoc d
+        d.Parse( ResponseFor_( messages, 26 ) )
+        dim as string md = d.Root( ).Member( "result" ).Member( "contents" ).Member( "value" ).AsString( )
+        AssertContains( md, "p as Pt", "for each await p in s: p is the stream's element" )
+        AssertContains( md, "`for each await` walks", "and says where the type came from" )
+    end scope
+    scope
+        dim as JsonDoc d
+        d.Parse( ResponseFor_( messages, 27 ) )
+        AssertContains( d.Root( ).Member( "result" ).Member( "contents" ).Member( "value" ).AsString( ), _
+                        "p as Pt", "and so at its use" )
+    end scope
+    scope
+        dim as JsonDoc d
+        d.Parse( ResponseFor_( messages, 28 ) )
+        dim as boolean hasX = false
+        for each it in ArrayOf( d.Root( ).Member( "result" ).Member( "items" ) )
+            if( it.Member( "label" ).AsString( ) = "x" ) then hasX = true
+        next
+        AssertTrue( hasX, "p. offers the element type's members" )
     end scope
 
     return TestSummary( "toolchain-header session" )

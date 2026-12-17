@@ -652,15 +652,39 @@ AssertClean( "sub Main( )" & LF & _
              "    end function" & LF & _
              "    for each v as int32 in g( 1 )" & LF & "        print v" & LF & "    next" & LF & _
              "end sub", "a generator lambda with a capture list" )
-AssertClean( "generator sub NotAFunction( )" & LF & "end sub" & LF & _
-             "async generator function Stream( ) as int32" & LF & "end function", _
-             "generator sub and async generator open bodies (the compiler refuses both, TKO1403/1409)" )
+AssertClean( "generator sub NotAFunction( )" & LF & "end sub", _
+             "generator sub opens a body (the compiler refuses it, TKO1403)" )
 AssertClean( "dim shared as int32 generator = 1" & LF & _
              "function F( ) as int32" & LF & "    dim as int32 yield = 2" & LF & _
              "    return generator + yield" & LF & "end function", _
              "outside those places both are ordinary names" )
 AssertOneCode( "generator function F( ) as int32" & LF & "    yield 1", DIAGCODE_UNCLOSED_BLOCK, _
                "a generator function with no end function is still unclosed" )
+
+'' ----------------------------------------------------------------------------
+TestGroup( "parser: async streams (tiko-lang design 0022 P7)" )
+
+'' Shapes from tiko-lang's std/async stream.tiko, tests/std/async-stream and the P7 diagnostics.
+AssertClean( "async generator function Ticks( byval n as int32 ) as int32" & LF & _
+             "    for i as int32 = 1 to n" & LF & _
+             "        await async.Delay( 10 )" & LF & _
+             "        yield i" & LF & "    next" & LF & "end function" & LF & _
+             "async sub Main( )" & LF & _
+             "    for each await t as int32 in Ticks( 3 )" & LF & _
+             "        print t;" & LF & "    next" & LF & _
+             "    for each await v in Ticks( 2 ) : print v : next" & LF & _
+             "end sub", "an async generator and the walks over it" )
+AssertClean( "type Feed" & LF & _
+             "    declare async generator function Items( ) as ustring" & LF & "end type" & LF & _
+             "async generator function Feed.Items( ) as ustring" & LF & _
+             "    yield " & DQ & "a" & DQ & LF & "end function" & LF & _
+             "var f = async generator function[ byval k ]( ) as int32" & LF & _
+             "    yield k" & LF & "end function", "an async generator method and lambda" )
+AssertClean( "sub Plain( )" & LF & "    for each await in xs" & LF & "    next" & LF & _
+             "    for each await w in xs" & LF & "    next" & LF & "end sub", _
+             "for each await outside an async body (a name, or TKO1410) closes as any for" )
+AssertOneCode( "async sub Main( )" & LF & "    for each await t in s" & LF & "end sub", DIAGCODE_MISMATCHED_END, _
+               "a for each await with no next is still unclosed" )
 
 '' ----------------------------------------------------------------------------
 TestGroup( "parser: statements and END" )

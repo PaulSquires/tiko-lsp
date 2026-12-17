@@ -257,6 +257,10 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
     dim as string gen_ = GeneratorType( sym )
     if( len(gen_) > 0 ) then keyword_ = "generator function "
 
+    '' ...and an ASYNC GENERATOR (P7): a call gives the AsyncStream `for each await` walks.
+    dim as string stream_ = AsyncStreamType( sym )
+    if( len(stream_) > 0 ) then keyword_ = "async generator function "
+
     dim as string out_ = "```tiko" & chr(10) & keyword_ & decl & chr(10) & "```"
 
     '' A short note about what kind of thing it is, which is what tells a
@@ -277,6 +281,10 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
     if( len(gen_) > 0 ) then
         out_ &= chr(10) & chr(10) & "A call gives `" & gen_ & "`: `for each` walks it, one `" & _
                 mid( gen_, 26, len(gen_) - 27 ) & "` per `yield`."
+    end if
+    if( len(stream_) > 0 ) then
+        out_ &= chr(10) & chr(10) & "A call gives `" & stream_ & "`: `for each await` walks it, one `" & _
+                mid( stream_, 23, len(stream_) - 24 ) & "` per `yield`."
     end if
 
     '' A type's derive line, and what it gives: the members it writes appear in no
@@ -330,17 +338,25 @@ private function ResultTypeOf_( byref sym as SymbolInfo ) as string
 end function
 
 function AsyncTaskType( byref sym as SymbolInfo ) as string
-    if( sym.IsAsync_ = false ) then return ""
+    '' An async GENERATOR's call is a stream, not a Task (AsyncStreamType).
+    if( sym.IsAsync_ = false orelse sym.IsGenerator_ ) then return ""
     dim as string t = ResultTypeOf_( sym )
     if( len(t) = 0 ) then return "async.Task0"
     return "async.Task( of " & t & " )"
 end function
 
 function GeneratorType( byref sym as SymbolInfo ) as string
-    if( sym.IsGenerator_ = false ) then return ""
+    if( sym.IsGenerator_ = false orelse sym.IsAsync_ ) then return ""
     dim as string t = ResultTypeOf_( sym )
     if( len(t) = 0 ) then return ""
     return "containers.Generator( of " & t & " )"
+end function
+
+function AsyncStreamType( byref sym as SymbolInfo ) as string
+    if( sym.IsGenerator_ = false orelse sym.IsAsync_ = false ) then return ""
+    dim as string t = ResultTypeOf_( sym )
+    if( len(t) = 0 ) then return ""
+    return "async.AsyncStream( of " & t & " )"
 end function
 
 '' ############################################################################
