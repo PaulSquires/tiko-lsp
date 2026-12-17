@@ -147,12 +147,15 @@ end function
 '' `function` -- `private async sub`, `declare async function`, `async function[ k ]( )` --
 '' and `await` only inside an async body, innermost body deciding (the parser records them).
 '' Anywhere else both are names: `dim as integer async`, `async.Run( t )`, `x.await`.
+'' `for each await v in s` (P7) makes it the keyword outside an async body too, where the
+'' compiler reads it so to refuse it (TKO1410) -- unless `in` comes next: `for each await in xs`
+'' walks a variable named await.
 private function IsAsyncKeyword( byref text_ as string, byref tokens as TokenArray, _
                                  byref symbols as SymbolTable, byval i as long ) as boolean
     dim as string w = lcase( TokenText( text_, tokens[i] ) )
     if( w = "async" ) then
         if( i + 1 >= tokens.Count( ) ) then return false
-        '' `async generator function`, parsed and refused (TKO1409): one more word between.
+        '' `async generator function`, an async stream (P7): one more word between.
         if( i + 2 < tokens.Count( ) andalso tokens[i + 1].Kind = TK_IDENT andalso _
             lcase( TokenText( text_, tokens[i + 1] ) ) = "generator" ) then i += 1
         if( tokens[i + 1].Kind <> TK_KEYWORD ) then return false
@@ -160,7 +163,14 @@ private function IsAsyncKeyword( byref text_ as string, byref tokens as TokenArr
     end if
     if( w <> "await" ) then return false
     if( IsMemberAccess( text_, tokens, i ) ) then return false
-    return symbols.InAsyncBody( tokens[i].Start_ )
+    if( symbols.InAsyncBody( tokens[i].Start_ ) ) then return true
+    if( i < 2 orelse i + 1 >= tokens.Count( ) ) then return false
+    if( tokens[i - 2].Kind <> TK_KEYWORD orelse tokens[i - 2].Kw <> KW_FOR ) then return false
+    if( lcase( TokenText( text_, tokens[i - 1] ) ) <> "each" ) then return false
+    dim as Token n = tokens[i + 1]
+    if( n.Kind = TK_LPAREN ) then return true
+    if( n.Kind = TK_KEYWORD ) then return lcase( TokenText( text_, n ) ) = "byref"
+    return n.Kind = TK_IDENT andalso lcase( TokenText( text_, n ) ) <> "in"
 end function
 
 '' tiko-lang's generators (design 0022 P2). `generator` is a keyword only directly before a

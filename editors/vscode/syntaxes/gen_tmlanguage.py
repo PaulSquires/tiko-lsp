@@ -69,8 +69,12 @@ ASYNC_KW = (r'(?i)(?<![\w.])(async)(?=\s+(?:(?:sub|function)(?![\w$%&!#])|genera
 # There it always has an operand, and outside one `await x` is no statement, so a NAME after
 # it decides, as `match` and the tree-sitter query do: `await F( )`, `await async.Delay( 9 )`
 # -- not `await = 1`, `dim await as long`, `x = await + 1`, `x = await mod 2`.
-AWAIT_KW = (r'(?i)(?<![\w.])(await)(?=\s+(?!(?:as|is|mod|and|or|xor|not|shl|shr|andalso'
+# `in` too: `for each await in xs` walks a variable named await (design 0022 P7).
+AWAIT_KW = (r'(?i)(?<![\w.])(await)(?=\s+(?!(?:as|is|in|mod|and|or|xor|not|shl|shr|andalso'
             r'|orelse|eqv|imp)(?![\w$%&!#]))[A-Za-z_])')
+# `for each await v in s` (design 0022 P7): `each` and `await` before `(` (a name list, refused
+# TKO1412) or a name other than `in`. A plain `for each v in xs` is left as it was.
+EACH_AWAIT = (r'(?i)(?<![\w.])(for)\s+(each)\s+(await)(?=\s*\(|\s+(?!in(?![\w$%&!#]))[A-Za-z_])')
 # `yield` the same, inside a generator body; its operand may also be a literal -- `yield "a"`,
 # `yield 3` -- which outside one is no statement either.
 YIELD_KW = (r'(?i)(?<![\w.])(yield)(?=\s+(?:(?!(?:as|is|mod|and|or|xor|not|shl|shr|andalso'
@@ -196,6 +200,7 @@ g = {
                  "captures": {"1": {"name": "keyword.control.tiko"}}},
                 # `async` and `await` (design 0022): ASYNC_KW and AWAIT_KW above say when.
                 {"match": ASYNC_KW, "captures": {"1": {"name": "storage.modifier.tiko"}}},
+                {"match": EACH_AWAIT, "captures": {str(n): {"name": "keyword.control.tiko"} for n in (1, 2, 3)}},
                 {"match": AWAIT_KW, "captures": {"1": {"name": "keyword.control.tiko"}}},
                 # `generator` and `yield` (design 0022 P2): GENERATOR_KW and YIELD_KW say when.
                 {"match": GENERATOR_KW, "captures": {"1": {"name": "storage.modifier.tiko"}}},
@@ -267,6 +272,10 @@ for pat, line, want in [
     (YIELD_KW, '    yield "a" : yield 3 : yield k', [(4, 'yield'), (16, 'yield'), (26, 'yield')]),
     (YIELD_KW, 'dim as int32 yield = 2 : yield = yield * 2', []),
     (YIELD_KW, 'dim yield as long, x = yield mod 2, y = x.yield z', []),
+    (EACH_AWAIT, '    for each await t as int32 in Ticks( 3 )', [(4, 'for')]),
+    (EACH_AWAIT, 'FOR EACH AWAIT ( a, b ) in pairs : for each await(x) in s', [(0, 'FOR'), (35, 'for')]),
+    (EACH_AWAIT, 'for each await in xs : for each d in items : for each await index in s', [(45, 'for')]),
+    (AWAIT_KW, 'for each await in xs', []),
 ]:
     got = spans(pat, line)
     assert got == want, (line, got, want)

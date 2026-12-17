@@ -1,0 +1,119 @@
+================================================================================
+an async generator: async and generator are both modifiers (tiko-lang design 0022 P7)
+================================================================================
+
+async generator function Ticks( byval n as int32 ) as int32
+    await async.Delay( 10 )
+    yield n
+end function
+
+type Feed
+    declare async generator function Items( ) as ustring
+end type
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (procedure_definition
+    (modifier)
+    (modifier)
+    name: (qualified_name
+      (identifier))
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (identifier)))
+    return_type: (identifier)
+    (identifier)
+    (identifier)
+    (member_access
+      (identifier))
+    (number)
+    (identifier)
+    (identifier))
+  (type_definition
+    name: (identifier)
+    (declare_statement
+      (modifier)
+      (modifier)
+      name: (qualified_name
+        (identifier))
+      (parameter_list)
+      return_type: (identifier))))
+
+================================================================================
+an async generator lambda: both words are keywords, not names before it
+================================================================================
+
+var f = async generator function[ byval k ]( ) as int32
+    yield k
+end function
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (identifier)
+  (identifier)
+  (lambda
+    captures: (identifier)
+    captures: (identifier)
+    (parameter_list)
+    return_type: (identifier)
+    (identifier)
+    (identifier)))
+
+================================================================================
+for each await: each and await are keywords before the element
+================================================================================
+
+async sub Main( )
+    for each await t in Ticks( 3 )
+        print t
+    next
+    for each await ( a, b ) in pairs
+    next
+end sub
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (procedure_definition
+    (modifier)
+    name: (qualified_name
+      (identifier))
+    (parameter_list)
+    (for_statement
+      variable: (identifier)
+      variable: (identifier)
+      variable: (identifier)
+      variable: (number)
+      (identifier)
+      (identifier))
+    (for_statement
+      variable: (identifier)
+      variable: (identifier)
+      variable: (identifier)
+      variable: (identifier))))
+
+================================================================================
+for each await in xs walks a variable named await; for each keeps each a name
+================================================================================
+
+for each await in xs
+next
+for each d in items
+next
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (for_statement
+    variable: (identifier)
+    variable: (identifier)
+    variable: (identifier)
+    variable: (identifier))
+  (for_statement
+    variable: (identifier)
+    variable: (identifier)
+    variable: (identifier)
+    variable: (identifier)))

@@ -38,8 +38,14 @@
 // `generator` (design 0022 P2) the same way: the keyword only directly before a procedure
 // word -- `generator function F( )`, `declare generator function`, `generator function[ k ](
 // )`, and `generator sub`, which the compiler parses to refuse (TKO1403). `async generator
-// function` (refused, TKO1409) makes `async` the keyword too. `dim as int32 generator = 1`
+// function` (an async stream, P7) makes `async` the keyword too. `dim as int32 generator = 1`
 // keeps it a name; `yield`, like `await`, is highlights.scm's.
+//
+// `for each await v in s` (design 0022 P7) is two tokens here, `each` and then `await`, right
+// after `for` and only when what follows makes it the walk: `(` (a name list, refused
+// TKO1412) or a name other than `in` (`byref` too, TKO1411). That is the compiler's rule outside
+// an async body -- `for each await in xs` walks a variable named await -- and the scanner
+// cannot see the body, so it is the rule everywhere.
 //
 // `as view` ENDS AT A WORD BOUNDARY.
 //
@@ -76,6 +82,8 @@ enum TokenType {
     INTERP_TEXT_ESCAPED,
     ASYNC_KW,
     GENERATOR_KW,
+    EACH_KW,
+    FOR_AWAIT_KW,
 };
 
 // AN INTERPOLATED STRING'S TEXT, up to a hole, the closing quote or the line's end.
@@ -166,6 +174,20 @@ static const char *const PROC_WORDS[] = {
     "sub", "function", "property", "constructor", "destructor", "operator", NULL,
 };
 static const char *const ASYNC_NEXT[] = { "sub", "function", "generator", NULL };
+
+// After `each` (in `for each`): blanks, `await`, then `(` or a name that is not `in`.
+static bool each_await_follows(TSLexer *lexer) {
+    static const char *const AWAIT[] = { "await", NULL };
+    if (word_follows(lexer, AWAIT) < 0) return false;
+    while (lexer->lookahead == ' ' || lexer->lookahead == '\t') lexer->advance(lexer, false);
+    if (lexer->lookahead == '(') return true;
+    if (!is_ident_start(lexer->lookahead)) return false;
+    if (lower(lexer->lookahead) != 'i') return true;
+    lexer->advance(lexer, false);
+    if (lower(lexer->lookahead) != 'n') return true;
+    lexer->advance(lexer, false);
+    return is_ident_char(lexer->lookahead);     // `index` is a name, `in` is not
+}
 
 // After `generator`: one of the six procedure words.
 static bool proc_follows(TSLexer *lexer) {
@@ -389,6 +411,8 @@ bool tree_sitter_tiko_external_scanner_scan(void *payload, TSLexer *lexer,
     bool want_derive = valid_symbols[DERIVE_KW];
     bool want_async = valid_symbols[ASYNC_KW];
     bool want_generator = valid_symbols[GENERATOR_KW];
+    bool want_each = valid_symbols[EACH_KW];
+    bool want_for_await = valid_symbols[FOR_AWAIT_KW];
     if (want_interface && want_inherits && valid_symbols[EOF_LINE_END]) return false;
 
     // Inside an interpolated string, and nowhere else: no blanks are skipped, they are text.
@@ -407,7 +431,7 @@ bool tree_sitter_tiko_external_scanner_scan(void *payload, TSLexer *lexer,
         return scan_as_view(lexer);
     }
     if (!want_interface && !want_inherits && !want_partial && !want_match && !want_match_value &&
-        !want_derive && !want_async && !want_generator) {
+        !want_derive && !want_async && !want_generator && !want_each && !want_for_await) {
         return false;
     }
 
@@ -440,6 +464,15 @@ bool tree_sitter_tiko_external_scanner_scan(void *payload, TSLexer *lexer,
         lexer->mark_end(lexer);
         if (!async_follows(lexer)) return false;
         lexer->result_symbol = ASYNC_KW;
+        return true;
+    } else if (want_each && n == 4 && same(word, "each", 4)) {
+        lexer->mark_end(lexer);
+        if (!each_await_follows(lexer)) return false;
+        lexer->result_symbol = EACH_KW;
+        return true;
+    } else if (want_for_await && n == 5 && same(word, "await", 5)) {
+        lexer->mark_end(lexer);
+        lexer->result_symbol = FOR_AWAIT_KW;
         return true;
     } else if (want_generator && n == 9 && same(word, "generator", 9)) {
         lexer->mark_end(lexer);

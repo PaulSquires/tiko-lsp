@@ -397,6 +397,9 @@ private function ReturnTypeText_( byref sym as SymbolInfo ) as string
             return ""
     end select
 
+    '' An ASYNC GENERATOR's call gives a stream (design 0022 P7): `var s = Ticks( 3 )` is an
+    '' async.AsyncStream( of int32 ), which `for each await` walks.
+    if( len( AsyncStreamType( sym ) ) > 0 ) then return "as " & AsyncStreamType( sym )
     '' An ASYNC procedure's call gives a Task, not the T in its header (tiko-lang design
     '' 0022): `var t = Fetch( 1 )` is an async.Task( of ustring ), whose members are Task's.
     if( sym.IsAsync_ ) then return "as " & AsyncTaskType( sym )
@@ -432,6 +435,57 @@ end function
 
 function ReturnTypeName( byref sym as SymbolInfo ) as string
     return TypeNameAfterAs_( ReturnTypeText_( sym ) )
+end function
+
+function MemberTypeText( byref sym as SymbolInfo ) as string
+    dim as string t
+    select case sym.Kind_
+        case SYM_FUNCTION, SYM_METHOD, SYM_PROPERTY
+            t = ReturnTypeText_( sym )
+        case else
+            t = sym.Detail_
+    end select
+    if( lcase( left( t, 3 ) ) <> "as " ) then return ""
+    return trim( mid( t, 4 ) )
+end function
+
+function TypeNameOfText( byref typeText as string ) as string
+    return TypeNameAfterAs_( "as " & typeText )
+end function
+
+function StreamElementOfText( byref typeText as string ) as string
+    dim as string nm = lcase( TypeNameOfText( typeText ) )
+    if( nm <> "asyncstream" andalso nm <> "asynciter" ) then return ""
+
+    '' Past the (dotted) name, to its `( of T )`.
+    dim as string rest = trim( typeText )
+    dim as long w = 0
+    while( w < len(rest) )
+        dim as ubyte c = rest[w]
+        if( ( c >= asc("a") andalso c <= asc("z") ) orelse ( c >= asc("A") andalso c <= asc("Z") ) orelse _
+            ( c >= asc("0") andalso c <= asc("9") ) orelse c = asc("_") orelse c = asc(".") ) then
+            w += 1
+        else
+            exit while
+        end if
+    wend
+    rest = ltrim( mid( rest, w + 1 ) )
+    if( left( rest, 1 ) <> "(" ) then return ""
+    rest = ltrim( mid( rest, 2 ) )
+    if( lcase( left( rest, 3 ) ) <> "of " ) then return ""
+    rest = mid( rest, 4 )
+
+    '' T runs to the `)` that closes the list: `AsyncStream( of Pair( of long, long ) )`.
+    dim as long depth = 0
+    for i as long = 0 to len(rest) - 1
+        select case rest[i]
+            case asc("(") : depth += 1
+            case asc(")")
+                if( depth = 0 ) then return trim( left( rest, i ) )
+                depth -= 1
+        end select
+    next
+    return ""
 end function
 
 function MemberTypeName( byref sym as SymbolInfo ) as string
@@ -651,6 +705,10 @@ private function ResolveMemberBase( byref syms as SymbolTable, byref ctx as Comp
                     dim as CompletionContext ic
                     if( InitializerChain( syms.Items[v], ic ) ) then
                         c = ResolveMemberBase( syms, ic, depth + 1 )
+                    elseif( len( syms.Items[v].EachSeq_ ) > 0 ) then
+                        '' `for each await v in s` (P7): the element's type is v's.
+                        typeName = lcase( TypeNameOfText( StreamElementType( syms, v, depth + 1 ) ) )
+                        if( len(typeName) > 0 ) then c = ContainerNamed_( syms, typeName )
                     end if
                 end if
             end if
@@ -666,6 +724,68 @@ private function ResolveMemberBase( byref syms as SymbolTable, byref ctx as Comp
     next
 
     return c
+end function
+
+'' The type TEXT the chain `ctx` ends in, as declared (MemberTypeText) -- the base's own when
+'' there are no links, else the last link's, a member of the container the rest resolve to.
+'' "" when any of it cannot be told.
+private function ChainTypeTextLocal_( byref syms as SymbolTable, byref ctx as CompletionContext, _
+                                      byval depth as long ) as string
+    if( len(ctx.BaseName) = 0 orelse depth > 4 ) then return ""
+    dim as long n = ctx.Chain.Count( )
+    if( n = 0 ) then
+        if( ctx.BaseName = "this" ) then return ""
+        dim as long v = syms.Resolve( ctx.BaseName, ctx.BaseOffset )
+        if( v < 0 ) then return ""
+        if( syms.IsContainer( v ) ) then return ""
+        dim as string t = MemberTypeText( syms.Items[v] )
+        if( len(t) > 0 ) then return t
+        dim as CompletionContext ic
+        if( InitializerChain( syms.Items[v], ic ) ) then return ChainTypeTextLocal_( syms, ic, depth + 1 )
+        if( len( syms.Items[v].EachSeq_ ) > 0 ) then return StreamElementType( syms, v, depth + 1 )
+        return ""
+    end if
+
+    dim as CompletionContext head = ctx
+    dim as string last_ = head.Chain.Pop( )
+    dim as long c = ResolveMemberBase( syms, head, depth )
+    if( c < 0 ) then return ""
+    dim as long m = MemberChild_( syms, c, last_ )
+    if( m < 0 ) then return ""
+    return MemberTypeText( syms.Items[m] )
+end function
+
+function SeqChain( byref sym as SymbolInfo, byref ctx as CompletionContext ) as boolean
+    if( len(sym.EachSeq_) = 0 ) then return false
+    dim as SymbolInfo s = sym
+    s.Init_ = sym.EachSeq_
+    return InitializerChain( s, ctx )
+end function
+
+function StreamElementType( byref syms as SymbolTable, byval symIndex as long, _
+                            byval depth as long = 0 ) as string
+    if( symIndex < 0 orelse symIndex >= syms.Count( ) orelse depth > 4 ) then return ""
+    dim as CompletionContext ic
+    if( SeqChain( syms.Items[symIndex], ic ) = false ) then return ""
+    dim as string seqText = ChainTypeTextLocal_( syms, ic, depth + 1 )
+    if( len(seqText) = 0 ) then return ""
+
+    dim as string e = StreamElementOfText( seqText )
+    if( len(e) > 0 ) then return e
+
+    '' Any other sequence by the protocol itself: GetAsyncIterator( ), then its Value( ).
+    dim as long c = ContainerNamed_( syms, lcase( TypeNameOfText( seqText ) ) )
+    if( c < 0 ) then return ""
+    dim as long m = MemberChild_( syms, c, "getasynciterator" )
+    if( m < 0 ) then return ""
+    dim as string itText = MemberTypeText( syms.Items[m] )
+    e = StreamElementOfText( itText )
+    if( len(e) > 0 ) then return e
+    c = ContainerNamed_( syms, lcase( TypeNameOfText( itText ) ) )
+    if( c < 0 ) then return ""
+    m = MemberChild_( syms, c, "value" )
+    if( m < 0 ) then return ""
+    return MemberTypeText( syms.Items[m] )
 end function
 
 '' Appends, unless that label is already there. tiko is case-insensitive,

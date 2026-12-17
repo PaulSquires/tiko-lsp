@@ -109,8 +109,14 @@ type SymbolInfo
     IsAsync_      as boolean
 
     '' tiko-lang's `generator function` (design 0022 P2): a call gives a
-    '' containers.Generator( of T ), and each `yield` in the body gives one T.
+    '' containers.Generator( of T ), and each `yield` in the body gives one T. Both flags on one
+    '' procedure are an `async generator function` (P7): a call gives an async.AsyncStream( of T ).
     IsGenerator_  as boolean
+
+    '' The ELEMENT of `for each await v in s` (design 0022 P7), when no `as T` is written: the
+    '' sequence's source text, `s`. Its type is `s.GetAsyncIterator( ).Value( )`'s, which
+    '' StreamElementType reads (completion.tiko). Empty for every other symbol.
+    EachSeq_      as string
 end type
 
 type SymbolArray as containers.Array( of SymbolInfo )
@@ -193,6 +199,10 @@ declare function AsyncTaskType( byref sym as SymbolInfo ) as string
 '' The type a call to a generator procedure gives (design 0022 P2): `containers.Generator( of
 '' T )` for a `generator function ... as T`. "" when `sym` is not a generator, or names no T.
 declare function GeneratorType( byref sym as SymbolInfo ) as string
+
+'' The type a call to an async generator gives (design 0022 P7): `async.AsyncStream( of T )`
+'' for an `async generator function ... as T`. "" for anything else.
+declare function AsyncStreamType( byref sym as SymbolInfo ) as string
 
 '' The hover for one of tiko-lang's fixed-width type names at `offset` --
 '' `type int32 as long` and its size; or one of its string-slice types, slice,

@@ -537,8 +537,8 @@ private function IsGeneratorModifier_( byref text_ as string, byref tokens as To
 end function
 
 '' tiko-lang's `async` (design 0022): statement token `k` is the word, and the next token is
-'' `sub` or `function` -- or `generator` before one, `async generator function`, which the
-'' compiler parses and refuses (TKO1409). That is the only place it is a keyword;
+'' `sub` or `function` -- or `generator` before one, `async generator function`, an async
+'' stream (design 0022 P7). That is the only place it is a keyword;
 '' `dim as integer async`, `async = 1` and `async.Run( t )` keep it a name.
 private function IsAsyncModifier_( byref text_ as string, byref tokens as TokenArray, _
                                    byref stmt as containers.Array( of long ), byval k as long ) as boolean
@@ -1471,6 +1471,69 @@ private function ProcKind( byval kw as FbKeyword, byval isMember as boolean ) as
     return SYM_FUNCTION
 end function
 
+'' tiko-lang's `for each await v [as T] in s ... next` (design 0022 P7), `for` at statement
+'' token `first_`: the element `v` is made a local, so hover, definition and completion find
+'' it. Its type is the one written, or else the element's -- `s.GetAsyncIterator( ).Value( )`'s
+'' -- which is read when asked for (EachSeq_, StreamElementType).
+''
+'' WHEN `await` IS THE KEYWORD is the compiler's ForEachAwaitHere: always inside an async
+'' body; outside one only before `(`, `byref` or a name other than `in` (the compiler then
+'' reports TKO1410), since fbc takes `for each await in xs` as a variable named await. The
+'' name-list form (`await ( a, b )`, TKO1412) and `byref v` (TKO1411) declare nothing here.
+private sub AddEachAwaitElement_( byref st as ParseState, byref text_ as string, _
+                                  byref tokens as TokenArray, byref stmt as containers.Array( of long ), _
+                                  byval first_ as long )
+    if( st.Symbols_ = 0 ) then exit sub
+    dim as long k = first_ + 1
+    if( k + 2 >= stmt.Count( ) ) then exit sub
+    if( IsWord_( text_, tokens[ stmt[k] ], "each" ) = false ) then exit sub
+    if( IsWord_( text_, tokens[ stmt[k + 1] ], "await" ) = false ) then exit sub
+    dim as Token v = tokens[ stmt[k + 2] ]
+    if( v.Kind <> TK_IDENT ) then exit sub
+    '' `for each await in xs`: outside an async body a variable named await; inside one the
+    '' compiler reads `in` as the element's name, which declares nothing worth having.
+    if( IsWord_( text_, v, "in" ) ) then exit sub
+
+    '' `as T` up to the `in` (outside brackets), then the sequence to the statement's end.
+    dim as long typeFrom = -1
+    dim as long inAt = -1
+    dim as long depth = 0
+    for j as long = k + 3 to stmt.Count( ) - 1
+        dim as Token u = tokens[ stmt[j] ]
+        select case u.Kind
+            case TK_LPAREN, TK_LBRACKET : depth += 1
+            case TK_RPAREN, TK_RBRACKET : depth -= 1
+            case TK_KEYWORD
+                if( j = k + 3 andalso u.Kw = KW_AS ) then typeFrom = j + 1
+            case TK_IDENT
+                if( depth = 0 andalso IsWord_( text_, u, "in" ) ) then
+                    inAt = j
+                    exit for
+                end if
+        end select
+    next
+
+    dim as string detail = ""
+    if( typeFrom >= 0 ) then
+        dim as long typeTo = iif( inAt >= 0, inAt - 1, stmt.Count( ) - 1 )
+        if( typeTo >= typeFrom ) then detail = "as " & SpanText( text_, tokens, stmt[typeFrom], stmt[typeTo] )
+    end if
+
+    dim as long stmtStart = tokens[ stmt[first_] ].Start_
+    dim as long stmtEnd   = tokens[ stmt[ stmt.Count( ) - 1 ] ].Start_ + _
+                            tokens[ stmt[ stmt.Count( ) - 1 ] ].Length_
+    '' A comment above the loop documents the loop, not its element.
+    dim as string doc_ = st.PendingDoc
+    st.PendingDoc = ""
+    dim as long added = AddSymbol( st, TokenText( text_, v ), SYM_VARIABLE, detail, _
+                                   v.Start_, v.Length_, stmtStart, stmtEnd, InProcedure( st ) )
+    st.PendingDoc = doc_
+    if( added < 0 orelse len(detail) > 0 ) then exit sub
+    if( inAt >= 0 andalso inAt + 1 < stmt.Count( ) ) then
+        st.Symbols_->Items[added].EachSeq_ = SpanText( text_, tokens, stmt[inAt + 1], stmt[ stmt.Count( ) - 1 ] )
+    end if
+end sub
+
 '' ----------------------------------------------------------------------------
 ''  The statement walker
 '' ----------------------------------------------------------------------------
@@ -2327,6 +2390,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                 '' FOR is exempt from the field test: `for i as long = 0 to 9`
                 '' has a top-level AS of its own.
                 PushBlock( st, KW_FOR, "", head )
+                AddEachAwaitElement_( st, text_, tokens, stmt, first_ )
 
             case KW_SELECT
                 '' tiko spells it `select case expr`, or `select channel` for
@@ -2436,7 +2500,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
             if( k - 2 >= first_ andalso IsGeneratorModifier_( text_, tokens, stmt, k - 1 ) ) then
                 generatorLambda = true
                 prev_ = tokens[ stmt[k - 2] ]
-                '' `async generator function[ ]( )`, refused by the compiler (TKO1409).
+                '' `async generator function[ ]( )`, an async stream (P7).
                 if( k - 3 >= first_ andalso IsAsyncModifier_( text_, tokens, stmt, k - 2 ) ) then
                     asyncLambda = true
                     prev_ = tokens[ stmt[k - 3] ]

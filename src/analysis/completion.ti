@@ -167,6 +167,31 @@ declare function InitializerPointerDepth( byref sym as SymbolInfo ) as long
 '' plain chain (after an optional `new` or `@`): `a + b`, a literal, a cast.
 declare function InitializerChain( byref sym as SymbolInfo, byref ctx as CompletionContext ) as boolean
 
+'' The same for the ELEMENT of `for each await v in s` (tiko-lang design 0022 P7): its EachSeq_,
+'' `s`, as a chain. False when it has none, or it is not a plain chain.
+declare function SeqChain( byref sym as SymbolInfo, byref ctx as CompletionContext ) as boolean
+
+'' The type TEXT an expression ending in this symbol has, as written -- `async.AsyncStream( of
+'' int32 )`, `Customer ptr` -- without its `as`. A procedure's return type (a call's: an async
+'' one's Task, a generator's Generator, an async generator's AsyncStream), anything else's
+'' declared type. "" when none is written.
+declare function MemberTypeText( byref sym as SymbolInfo ) as string
+
+'' The type NAME a type text names: its first name's last dotted segment, as MemberTypeName
+'' reads one. `async.AsyncStream( of int32 )` gives AsyncStream.
+declare function TypeNameOfText( byref typeText as string ) as string
+
+'' std/async's stream types, read by name (design 0022 P7): the T of `[ns.]AsyncStream( of T
+'' )` or `[ns.]AsyncIter( of T )` -- what `for each await` gives one of per element -- or "".
+declare function StreamElementOfText( byref typeText as string ) as string
+
+'' The element type TEXT of `for each await v in s`, for the symbol `v` at `symIndex` (EachSeq_
+'' set), found in this file alone: `s`'s type is read, and the element is the T of an
+'' AsyncStream( of T ), else `s.GetAsyncIterator( ).Value( )`'s type by the members this file
+'' declares. "" when it cannot be told. `depth` bounds the `var`s followed.
+declare function StreamElementType( byref syms as SymbolTable, byval symIndex as long, _
+                                    byval depth as long = 0 ) as string
+
 '' Inside a method, the container it belongs to (inline or `sub T.M`); -1.
 declare function EnclosingTypeIndex( byref syms as SymbolTable, byval offset as long ) as long
 

@@ -5078,6 +5078,37 @@
             "value": "for"
           },
           {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_each_kw"
+                    },
+                    "named": false,
+                    "value": "each"
+                  },
+                  {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_for_await_kw"
+                    },
+                    "named": false,
+                    "value": "await"
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          },
+          {
             "type": "FIELD",
             "name": "variable",
             "content": {
@@ -8494,6 +8525,14 @@
     {
       "type": "SYMBOL",
       "name": "_generator_kw"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_each_kw"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_for_await_kw"
     }
   ],
   "inline": [],

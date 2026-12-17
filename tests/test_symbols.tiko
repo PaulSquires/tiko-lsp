@@ -896,6 +896,75 @@ scope
 end scope
 
 '' ----------------------------------------------------------------------------
+TestGroup( "async streams: async generator, for each await (tiko-lang design 0022 P7)" )
+
+scope
+    Analyse( "#import " & DQ & "std/async" & DQ & LF & _
+             "async generator function Ticks( byval n as int32 ) as int32" & LF & _
+             "    await async.Delay( 1 )" & LF & _
+             "    yield n" & LF & _
+             "end function" & LF & _
+             "type Feed" & LF & _
+             "    declare async generator function Items( ) as ustring" & LF & _
+             "end type" & LF & _
+             "async sub Main( )" & LF & _
+             "    for each await t in Ticks( 3 )" & LF & _
+             "        print t" & LF & _
+             "    next" & LF & _
+             "    for each await u as int32 in Ticks( 2 )" & LF & _
+             "    next" & LF & _
+             "    for each await ( a, b ) in Pairs( )" & LF & _
+             "    next" & LF & _
+             "    for each await byref r in Ticks( 1 )" & LF & _
+             "    next" & LF & _
+             "end sub" & LF & _
+             "sub Plain( )" & LF & _
+             "    for each await in xs" & LF & _
+             "    next" & LF & _
+             "    for each await w in Ticks( 4 )" & LF & _
+             "    next" & LF & _
+             "end sub" & LF & _
+             "var f = async generator function[ byval k ]( ) as int32" & LF & _
+             "    yield await G( k )" & LF & _
+             "end function" & LF )
+
+    dim as long ti = Expect( "Ticks", SYM_FUNCTION, "an async generator is a procedure" )
+    AssertTrue( S_(ti).IsAsync_ andalso S_(ti).IsGenerator_, "marked async and generator" )
+    AssertEqStr( AsyncStreamType( S_(ti) ), "async.AsyncStream( of int32 )", "a call gives async.AsyncStream( of T )" )
+    AssertEqStr( AsyncTaskType( S_(ti) ), "", "not a Task" )
+    AssertEqStr( GeneratorType( S_(ti) ), "", "nor a Generator" )
+    dim as string h = SymbolHoverMarkdown( S_(ti) )
+    AssertContains( h, "async generator function Ticks (byval n as int32) as int32", "hover shows async generator function" )
+    AssertContains( h, "A call gives `async.AsyncStream( of int32 )`: `for each await` walks it, one `int32` per `yield`.", _
+                    "and the stream the call gives" )
+    AssertFalse( instr( h, "Task" ) > 0 orelse instr( h, "Generator(" ) > 0, "and no Task or Generator note" )
+
+    dim as long it = Expect( "Items", SYM_METHOD, "declare async generator function in a type is a method" )
+    AssertEqStr( AsyncStreamType( S_(it) ), "async.AsyncStream( of ustring )", "a method's stream" )
+
+    '' Both keywords inside an async generator's body, and its lambda's.
+    AssertTrue( g_Syms.InAsyncBody( ByteAt( "await async.Delay" ) ), "await in an async generator body" )
+    AssertTrue( g_Syms.InGeneratorBody( ByteAt( "yield n" ) ), "and yield" )
+    AssertTrue( g_Syms.InAsyncBody( ByteAt( "yield await G" ) ) andalso g_Syms.InGeneratorBody( ByteAt( "yield await G" ) ), _
+                "both in an async generator lambda" )
+
+    '' The element of each walk is a local; its type is the written one, or the stream's.
+    dim as long t = Expect( "t", SYM_VARIABLE, "for each await t: t is a variable" )
+    AssertTrue( S_(t).IsLocal, "a local" )
+    AssertEqStr( S_(t).EachSeq_, "Ticks (3)", "whose sequence is kept" )
+    AssertEqStr( S_(t).Detail_, "", "with no type written" )
+    AssertEqInt( g_Syms.Resolve( "t", ByteAt( "print t" ) + 6 ), t, "print t finds it" )
+    dim as long u = Expect( "u", SYM_VARIABLE, "for each await u as int32: a variable" )
+    AssertEqStr( S_(u).Detail_, "as int32", "of the type written" )
+    AssertEqStr( S_(u).EachSeq_, "", "with no sequence to read" )
+    AssertEqInt( IndexOfName( "a" ), -1, "a name list (TKO1412) declares nothing" )
+    AssertEqInt( IndexOfName( "r" ), -1, "nor does byref (TKO1411)" )
+    AssertEqInt( IndexOfName( "in" ), -1, "for each await in xs walks a variable named await" )
+    dim as long w = Expect( "w", SYM_VARIABLE, "outside an async body the walk still declares its element (TKO1410)" )
+    AssertEqStr( S_(w).EachSeq_, "Ticks (4)", "with its sequence" )
+end scope
+
+'' ----------------------------------------------------------------------------
 TestGroup( "half-typed code" )
 
 scope

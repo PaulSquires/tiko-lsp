@@ -44,7 +44,7 @@
   "as" "of" "extends" "field" "nomove" "mustuse" "explicit" "once"
   "channel" "link"
   "class" "interface" "inherits" "implements" "partial" "derive"
-  "async" "generator"
+  "async" "generator" "each" "await"
 ] @keyword
 
 [

@@ -6926,6 +6926,10 @@
     "named": false
   },
   {
+    "type": "await",
+    "named": false
+  },
+  {
     "type": "byref",
     "named": false
   },
@@ -6976,6 +6980,10 @@
   },
   {
     "type": "do",
+    "named": false
+  },
+  {
+    "type": "each",
     "named": false
   },
   {
