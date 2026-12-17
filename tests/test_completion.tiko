@@ -680,7 +680,7 @@ TestGroup( "async procedures: a call gives a Task (tiko-lang design 0022)" )
 
 scope
     '' std/async's Task stands in here as a local type: the chain names its last segment.
-    Analyse( "type Task" & LF & "    declare sub Cancel( )" & LF & "end type" & LF & _
+    Analyse( "type Task( of T )" & LF & "    declare sub Cancel( )" & LF & "end type" & LF & _
              "type Customer" & LF & "    nm as string" & LF & "end type" & LF & _
              "async function GetC( ) as Customer" & LF & "    dim as long z = aw" & LF & "    return Customer( )" & LF & "end function" & LF & _
              "function GetPlain( ) as Customer" & LF & "end function" & LF & _
@@ -692,7 +692,7 @@ scope
              "end sub" )
 
     dim as long g = g_Syms.Resolve( "getc", instr( g_Src, "    t." ) )
-    if( g >= 0 ) then AssertEqStr( ReturnTypeName( g_Syms.Items[g] ), "Task", "an async function's call is a Task" )
+    if( g >= 0 ) then AssertEqStr( ReturnTypeName( g_Syms.Items[g] ), "Task`1", "an async function's call is a Task( of T ), keyed as tiko-lang keys it" )
     CompleteAfter( "    t." )
     AssertTrue ( Has( "Cancel" ), "var t = AsyncF( ): Task's members" )
     AssertFalse( Has( "nm" ), "not the T it gives when awaited" )
@@ -711,7 +711,7 @@ TestGroup( "generator procedures: a call gives a Generator (tiko-lang design 002
 
 scope
     '' std/containers' Generator stands in here as a local type: the chain names its last segment.
-    Analyse( "type Generator" & LF & "    declare function GetIterator( ) as long" & LF & "end type" & LF & _
+    Analyse( "type Generator( of T )" & LF & "    declare function GetIterator( ) as long" & LF & "end type" & LF & _
              "type Customer" & LF & "    nm as string" & LF & "end type" & LF & _
              "generator function AllC( ) as Customer" & LF & "    dim as long z = yi" & LF & "    yield Customer( )" & LF & "end function" & LF & _
              "function OneC( ) as Customer" & LF & "end function" & LF & _
@@ -723,7 +723,7 @@ scope
              "end sub" )
 
     dim as long a = g_Syms.Resolve( "allc", instr( g_Src, "    g." ) )
-    if( a >= 0 ) then AssertEqStr( ReturnTypeName( g_Syms.Items[a] ), "Generator", "a generator function's call is a Generator" )
+    if( a >= 0 ) then AssertEqStr( ReturnTypeName( g_Syms.Items[a] ), "Generator`1", "a generator function's call is a Generator( of T )" )
     CompleteAfter( "    g." )
     AssertTrue ( Has( "GetIterator" ), "var g = GenF( ): Generator's members" )
     AssertFalse( Has( "nm" ), "not the T each yield gives" )
@@ -742,7 +742,7 @@ TestGroup( "async streams: a call gives an AsyncStream, for each await its eleme
 
 scope
     '' std/async's AsyncStream stands in here as a local type; Feed walks by the protocol alone.
-    Analyse( "type AsyncStream" & LF & "    declare function GetAsyncIterator( ) as long" & LF & "end type" & LF & _
+    Analyse( "type AsyncStream( of T )" & LF & "    declare function GetAsyncIterator( ) as long" & LF & "end type" & LF & _
              "type Customer" & LF & "    nm as string" & LF & "end type" & LF & _
              "type LineIter" & LF & "    declare function MoveNextAsync( ) as long" & LF & _
              "    declare function Value( ) byref as Customer" & LF & "end type" & LF & _
@@ -758,7 +758,7 @@ scope
              "end sub" )
 
     dim as long a = g_Syms.Resolve( "allc", instr( g_Src, "    s." ) )
-    if( a >= 0 ) then AssertEqStr( ReturnTypeName( g_Syms.Items[a] ), "AsyncStream", "an async generator's call is an AsyncStream" )
+    if( a >= 0 ) then AssertEqStr( ReturnTypeName( g_Syms.Items[a] ), "AsyncStream`1", "an async generator's call is an AsyncStream( of T )" )
     CompleteAfter( "    s." )
     AssertTrue ( Has( "GetAsyncIterator" ), "var s = StreamF( ): AsyncStream's members" )
     AssertFalse( Has( "nm" ), "not the T each yield gives" )
@@ -1035,6 +1035,52 @@ scope
     CompleteAfter( "x = " )
     AssertEqInt( KindOf( "visitfields" ), CMP_FUNCTION, "a file's own visitfields keeps the slot" )
     AssertEqStr( DetailOf( "visitfields" ), "(byval n as long)", "with its own signature" )
+end scope
+
+'' ----------------------------------------------------------------------------
+TestGroup( "one type name per number of type arguments (tiko-lang RFC 0023)" )
+
+scope
+    '' Box, Box( of T ) and Box( of K, V ) side by side: a reference takes the one of the
+    '' count it writes, and an out-of-line member goes to the Box its owner names.
+    dim as string decls = _
+        "type Box" & LF & "    p as int32" & LF & "end type" & LF & _
+        "type Box( of T )" & LF & "    one as T" & LF & "    declare function Get( ) as T" & LF & "end type" & LF & _
+        "type Box( of K, V )" & LF & "    two as K" & LF & "end type" & LF & _
+        "function Box( of T ).Get( ) as T" & LF & "    return this." & LF & "end function" & LF & _
+        "sub Box.Put( )" & LF & "    print this." & LF & "end sub" & LF
+
+    Analyse( decls & "dim a as Box" & LF & "a." & LF )
+    CompleteAfter( "a." )
+    AssertTrue( Has( "p" ) andalso Has( "one" ) = false andalso Has( "two" ) = false, "a Box is the plain Box" )
+    AssertTrue( Has( "Put" ) andalso Has( "Get" ) = false, "with the plain Box's out-of-line member" )
+
+    Analyse( decls & "dim b as Box( of int32 )" & LF & "b." & LF )
+    CompleteAfter( "b." )
+    AssertTrue( Has( "one" ) andalso Has( "p" ) = false andalso Has( "two" ) = false, "a Box( of int32 ) is Box( of T )" )
+    AssertTrue( Has( "Get" ) andalso Has( "Put" ) = false, "with Box( of T ).Get, and not Box.Put" )
+
+    Analyse( decls & "dim c as ns.Box( of int32, Box( of string ) )" & LF & "c." & LF )
+    CompleteAfter( "c." )
+    AssertTrue( Has( "two" ) andalso Has( "one" ) = false andalso Has( "p" ) = false, "two arguments, one nested: Box( of K, V )" )
+
+    Analyse( decls )
+    CompleteAfter( "return this." )
+    AssertTrue( Has( "one" ) andalso Has( "p" ) = false, "this. in Box( of T ).Get is Box( of T )" )
+    CompleteAfter( "print this." )
+    AssertTrue( Has( "p" ) andalso Has( "one" ) = false, "this. in Box.Put is the plain Box" )
+end scope
+
+scope
+    '' A LONE generic is still found by its bare name, the spelling fbc-modern writes for a
+    '' member: `sub Cell.Put` is Cell( of T )'s when no plain Cell is declared.
+    Analyse( "type Cell( of T )" & LF & "    v as T" & LF & "    declare sub Put( )" & LF & "end type" & LF & _
+             "sub Cell.Put( )" & LF & "    this." & LF & "end sub" & LF & _
+             "dim c as Cell( of int32 )" & LF & "c." & LF )
+    CompleteAfter( "    this." )
+    AssertTrue( Has( "v" ), "this. in sub Cell.Put is Cell( of T )" )
+    CompleteAfter( "c." )
+    AssertTrue( Has( "v" ) andalso Has( "Put" ), "and c. offers its field and member" )
 end scope
 
 end TestSummary( "completion" )

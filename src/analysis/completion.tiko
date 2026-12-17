@@ -377,8 +377,12 @@ private function TypeNameAfterAs_( byref detail as string ) as string
         end if
     end if
 
+    '' ...AND A GENERIC's COUNT: `Box( of int32 )` is ``Box`1``, the key tiko-lang gives the
+    '' generic of one parameter (RFC 0023), so it finds that Box and not the plain one beside it.
+    dim as int32 n = OfArityOfText( mid( rest, len(word_) + 1 ) )
     dim as long dotAt = instrrev( word_, "." )
     if( dotAt > 0 ) then word_ = mid( word_, dotAt + 1 )
+    if( n > 0 ) then word_ &= "`" & str( n )
     return word_
 end function
 
@@ -454,7 +458,7 @@ function TypeNameOfText( byref typeText as string ) as string
 end function
 
 function StreamElementOfText( byref typeText as string ) as string
-    dim as string nm = lcase( TypeNameOfText( typeText ) )
+    dim as string nm = BareTypeKey( lcase( TypeNameOfText( typeText ) ) )
     if( nm <> "asyncstream" andalso nm <> "asynciter" ) then return ""
 
     '' Past the (dotted) name, to its `( of T )`.
@@ -559,21 +563,28 @@ end function
 '' `type CustAlias as Customer` -- as many hops as there are, bounded so a
 '' cycle cannot loop. -1 when the name, or what it finally names, is not a
 '' container this file declares (the handler then asks the index).
+''
+'' A GENERIC is found by its KEY, ``box`1`` (TypeKey; tiko-lang RFC 0023): `Box`,
+'' `Box( of T )` and `Box( of T, U )` may all be declared, and the count written picks. A key
+'' that no type has exactly takes the type of its bare name (TypeKeyMatch's pass 1).
 private function ContainerNamed_( byref syms as SymbolTable, byref typeName as string ) as long
     dim as string want = typeName
     for hop as long = 1 to 8
         dim as long found = -1
-        for i as long = 0 to syms.Count( ) - 1
-            if( syms.IsContainer( i ) andalso syms.Items[i].LowerName = want ) then
-                found = i
-                exit for
-            end if
+        for pass as long = 0 to 1
+            for i as long = 0 to syms.Count( ) - 1
+                if( syms.IsContainer( i ) andalso TypeKeyMatch( syms.Items[i], want, pass ) ) then
+                    found = i
+                    exit for
+                end if
+            next
+            if( found >= 0 ) then exit for
         next
         if( found < 0 ) then return -1
 
         '' An alias's detail is `as <target>`; a real type's is its keyword.
         dim as string target = lcase( DeclaredTypeName( syms.Items[found] ) )
-        if( len(target) = 0 orelse target = want ) then return found
+        if( len(target) = 0 orelse target = want orelse target = TypeKey( syms.Items[found] ) ) then return found
         want = target
     next
     return -1
@@ -585,19 +596,36 @@ function EnclosingTypeIndex( byref syms as SymbolTable, byval offset as long ) a
         if( syms.IsContainer( scope_ ) ) then return scope_
 
         '' An out-of-line member -- `sub Customer.SetName` -- is parented
-        '' to the file, so its type is found through its own name.
-        dim as string nm = syms.Items[scope_].Name_
-        dim as long dotAt = instr( nm, "." )
-        if( dotAt > 0 ) then
-            dim as string typeName = lcase( left( nm, dotAt - 1 ) )
-            for i as long = 0 to syms.Count( ) - 1
-                if( syms.IsContainer( i ) andalso syms.Items[i].LowerName = typeName ) then return i
+        '' to the file, so its type is found through its own name: `Box (of T).Get`'s is
+        '' the Box of one type parameter (OwnerTypeKey; tiko-lang RFC 0023).
+        dim as string typeName = OwnerTypeKey( syms.Items[scope_].Name_ )
+        if( len(typeName) > 0 ) then
+            for pass as long = 0 to 1
+                for i as long = 0 to syms.Count( ) - 1
+                    if( syms.IsContainer( i ) andalso TypeKeyMatch( syms.Items[i], typeName, pass ) ) then return i
+                next
             next
         end if
 
         scope_ = syms.Items[scope_].Parent
     wend
     return -1
+end function
+
+'' Is the out-of-line member named `name_` -- `Customer.SetName`, `Box (of T).Get` -- one of
+'' `owner`'s? By the owner's key (tiko-lang RFC 0023): `Box.Get` is the plain Box's and
+'' `Box (of T).Get` the generic's. A member written over a bare name -- fbc-modern's
+'' `sub Box.Put( )` -- is a generic's only when no plain type has the name, tiko-lang's rule
+'' (latesweeps TypeScopeOf_).
+private function OwnsMember_( byref syms as SymbolTable, byval owner as long, byref name_ as string ) as boolean
+    dim as string k = OwnerTypeKey( name_ )
+    if( len(k) = 0 ) then return false
+    if( k = TypeKey( syms.Items[owner] ) ) then return true
+    if( syms.Items[owner].Arity_ = 0 orelse k <> syms.Items[owner].LowerName ) then return false
+    for i as long = 0 to syms.Count( ) - 1
+        if( syms.Items[i].Arity_ = 0 andalso syms.Items[i].LowerName = k andalso syms.IsContainer( i ) ) then return false
+    next
+    return true
 end function
 
 '' The member `lowerName` of the container `parent`: declared inside it, or
@@ -607,11 +635,10 @@ end function
 private function MemberChild_( byref syms as SymbolTable, byval parent as long, _
                                byref lowerName as string ) as long
     dim as long fallback = -1
-    dim as string dotted = lcase( syms.Items[parent].Name_ ) & "." & lowerName
     for i as long = 0 to syms.Count( ) - 1
         if( syms.Items[i].IsLocal ) then continue for
         if( syms.Items[i].LowerName <> lowerName ) then continue for
-        if( syms.Items[i].Parent <> parent andalso lcase( syms.Items[i].Name_ ) <> dotted ) then continue for
+        if( syms.Items[i].Parent <> parent andalso OwnsMember_( syms, parent, syms.Items[i].Name_ ) = false ) then continue for
         if( len( MemberTypeName( syms.Items[i] ) ) > 0 ) then return i
         if( fallback < 0 ) then fallback = i
     next
@@ -833,11 +860,12 @@ private sub AddMembersOf( byref syms as SymbolTable, byref items as CompletionIt
     next
 
     '' Members defined OUT OF LINE are parented to the file, not to the type,
-    '' so they are found by their dotted name instead.
-    dim as string typeName = lcase( syms.Items[parent].Name_ ) & "."
+    '' so they are found by their dotted name instead -- by its owner's key, so `Box (of T).Get`
+    '' is Box( of T )'s and `Box.Put` the plain Box's (OwnsMember_; tiko-lang RFC 0023).
     for i as long = 0 to syms.Count( ) - 1
         if( syms.Items[i].IsLocal ) then continue for
-        if( left( lcase( syms.Items[i].Name_ ), len(typeName) ) = typeName ) then
+        if( syms.Items[i].Parent = parent ) then continue for
+        if( OwnsMember_( syms, parent, syms.Items[i].Name_ ) ) then
             if( IsOfferedMember( syms.Items[i] ) ) then AddSymbolItem( items, syms.Items[i], CMPGROUP_MEMBER )
         end if
     next

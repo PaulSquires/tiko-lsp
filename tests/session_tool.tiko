@@ -1389,6 +1389,33 @@ private function IncSessionBytes( byref wsRoot as string, byref initOpts as stri
     s &= Req_( 27, "textDocument/hover", At_( strUri, 9, 14 ) )
     s &= Req_( 28, "textDocument/completion", At_( strUri, 9, 16 ) )
 
+    '' 29-32. tiko-lang RFC 0023, one type name per number of type arguments:
+    ''
+    ''     0  type Box
+    ''     1      p as long
+    ''     2  end type
+    ''     3  type Box( of T )
+    ''     4      one as T
+    ''     5  end type
+    ''     6  dim as Box( of long ) b
+    ''     7  dim as Box a
+    ''     8  b.
+    ''     9  a.
+    ''
+    '' `b.` offers Box( of T )'s member and `a.` the plain Box's (29, 30); go-to-definition on
+    '' each `Box` reaches the Box of the count written after it (31, 32).
+    dim as string arUri = PathToUri( wsRoot & "\arity.bas" )
+    s &= Note_( "textDocument/didOpen", "{" & Q & "textDocument" & Q & ":{" & _
+                Q & "uri" & Q & ":" & Q & arUri & Q & "," & _
+                Q & "languageId" & Q & ":" & Q & "tiko" & Q & "," & Q & "version" & Q & ":1," & _
+                Q & "text" & Q & ":" & JsonQuote( "type Box" & LF & "    p as long" & LF & "end type" & LF & _
+                "type Box( of T )" & LF & "    one as T" & LF & "end type" & LF & _
+                "dim as Box( of long ) b" & LF & "dim as Box a" & LF & "b." & LF & "a." & LF ) & "}}" )
+    s &= Req_( 29, "textDocument/completion", At_( arUri, 8, 2 ) )
+    s &= Req_( 30, "textDocument/completion", At_( arUri, 9, 2 ) )
+    s &= Req_( 31, "textDocument/definition", At_( arUri, 6, 8 ) )
+    s &= Req_( 32, "textDocument/definition", At_( arUri, 7, 8 ) )
+
     s &= Frame( "{" & Q & "jsonrpc" & Q & ":" & Q & "2.0" & Q & "," & Q & "id" & Q & ":10," & _
                 Q & "method" & Q & ":" & Q & "shutdown" & Q & "}" )
     s &= Note_( "exit", "null" )
@@ -1697,6 +1724,27 @@ private function CheckIncSession( byref path as string, byref wantSource as stri
         next
         AssertTrue( hasX, "p. offers the element type's members" )
     end scope
+    for k as long = 29 to 30
+        dim as JsonDoc d
+        d.Parse( ResponseFor_( messages, k ) )
+        dim as string labels = " "
+        for each it in ArrayOf( d.Root( ).Member( "result" ).Member( "items" ) )
+            labels &= it.Member( "label" ).AsString( ) & " "
+        next
+        dim as string want_ = iif( k = 29, " one ", " p " ), not_ = iif( k = 29, " p ", " one " )
+        AssertContains( labels, want_, iif( k = 29, "b. where b as Box( of long ): Box( of T )'s one", _
+                                                    "a. where a as Box: the plain Box's p" ) )
+        AssertFalse( instr( labels, not_ ) > 0, "and not the other Box's" )
+    next
+    for k as long = 31 to 32
+        dim as JsonDoc d
+        d.Parse( ResponseFor_( messages, k ) )
+        dim as JsonValue r = d.Root( ).Member( "result" )
+        if( r.IsArray( ) ) then r = r.Item( 0 )
+        AssertEqInt( r.Member( "range" ).Member( "start" ).Member( "line" ).AsLongInt( -1 ), iif( k = 31, 3, 0 ), _
+                     iif( k = 31, "definition of the Box in Box( of long ): Box( of T )", _
+                                  "definition of a bare Box: the plain Box" ) )
+    next
 
     return TestSummary( "toolchain-header session" )
 end function

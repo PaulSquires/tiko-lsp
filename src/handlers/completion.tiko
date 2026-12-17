@@ -209,7 +209,7 @@ function FinalTypeName( byref srv as Server, byref visible as containers.Array( 
             dim as long f = visible[v]
             for t as long = 0 to srv.Index->FileSymbolCount( f ) - 1
                 dim as SymbolInfo a = srv.Index->SymbolAt( f, t )
-                if( a.LowerName <> want ) then continue for
+                if( TypeKey( a ) <> want ) then continue for     '' not Box( of T ) for `box` (RFC 0023)
                 if( a.Kind_ <> SYM_STRUCT ) then continue for
                 target = lcase( DeclaredTypeName( a ) )
                 if( len(target) > 0 ) then exit for
@@ -220,6 +220,21 @@ function FinalTypeName( byref srv as Server, byref visible as containers.Array( 
         want = target
     next
     return want
+end function
+
+function OwnerPass( byref srv as Server, byref visible as containers.Array( of long ), _
+                   byref want as string ) as long
+    for v as long = 0 to visible.Count( ) - 1
+        for t as long = 0 to srv.Index->FileSymbolCount( visible[v] ) - 1
+            dim as SymbolInfo s = srv.Index->SymbolAt( visible[v], t )
+            if( TypeKey( s ) <> want ) then continue for
+            select case s.Kind_
+                case SYM_STRUCT, SYM_CLASS, SYM_ENUM, SYM_NAMESPACE, SYM_INTERFACE
+                    return 0
+            end select
+        next
+    next
+    return 1
 end function
 
 '' The members of a type, wherever among the visible files it is declared --
@@ -241,6 +256,7 @@ private function AddIncludedMembers( byref srv as Server, byval doc as TextDocum
     VisibleWithImports( srv, here, visible )
 
     dim as string want = FinalTypeName( srv, visible, typeName )
+    dim as long pass = OwnerPass( srv, visible, want )
 
     dim seen_ as containers.Map( of string, boolean )
     for i as long = 0 to items.Count( ) - 1
@@ -255,7 +271,7 @@ private function AddIncludedMembers( byref srv as Server, byval doc as TextDocum
         '' flat with parent INDICES, so its members are one pass away.
         for t as long = 0 to srv.Index->FileSymbolCount( f ) - 1
             dim as SymbolInfo owner = srv.Index->SymbolAt( f, t )
-            if( owner.LowerName <> want ) then continue for
+            if( TypeKeyMatch( owner, want, pass ) = false ) then continue for
 
             select case owner.Kind_
                 case SYM_STRUCT, SYM_CLASS, SYM_ENUM, SYM_NAMESPACE, SYM_INTERFACE
@@ -315,6 +331,7 @@ private function IndexMemberOf_( byref srv as Server, byref visible as container
                                  byval preferTyped as boolean, byref out_ as SymbolInfo, _
                                  byref count as long ) as boolean
     dim as string want = FinalTypeName( srv, visible, typeName )
+    dim as long pass = OwnerPass( srv, visible, want )
     dim as boolean found = false
     dim as boolean typed = false
     count = 0
@@ -322,7 +339,7 @@ private function IndexMemberOf_( byref srv as Server, byref visible as container
         dim as long f = visible[v]
         for t as long = 0 to srv.Index->FileSymbolCount( f ) - 1
             dim as SymbolInfo owner = srv.Index->SymbolAt( f, t )
-            if( owner.LowerName <> want ) then continue for
+            if( TypeKeyMatch( owner, want, pass ) = false ) then continue for
             select case owner.Kind_
                 case SYM_STRUCT, SYM_CLASS, SYM_ENUM, SYM_NAMESPACE, SYM_INTERFACE
                 case else

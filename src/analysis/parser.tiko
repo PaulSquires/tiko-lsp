@@ -1003,6 +1003,15 @@ private function AddSymbol( byref st as ParseState, byref name_ as string, _
     return st.Symbols_->Add( sym )
 end function
 
+'' A GENERIC TYPE's count of type parameters, read from the `( of ... )` after its name
+'' token: `type Box( of T, U )` is 2 (tiko-lang RFC 0023). 0 when there is no list.
+private sub SetArity_( byref st as ParseState, byval symIndex as long, _
+                       byref text_ as string, byref nameTok as Token )
+    if( st.Symbols_ = 0 orelse symIndex < 0 ) then exit sub
+    st.Symbols_->Items[symIndex].Arity_ = _
+        OfArityOfText( mid( text_, nameTok.Start_ + nameTok.Length_ + 1, 1024 ) )
+end sub
+
 '' A variable declared with no type -- `var c = GetCustomer( )` -- keeps its
 '' initializer, statement tokens `initFrom` to `initTo`, as Init_: it is all
 '' there is to say what `c` is. Anything with a declared type, a constant, or
@@ -2325,6 +2334,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                         symIndex = AddSymbol( st, name_, SYM_STRUCT, "type", _
                                               tokens[nameFirst].Start_, tokens[nameFirst].Length_, _
                                               head.Start_, tokens[lastIdx].Start_ + tokens[lastIdx].Length_ )
+                        SetArity_( st, symIndex, text_, tokens[nameFirst] )
                     end if
                     PushBlock( st, KW_TYPE, name_, head, symIndex )
 
@@ -2381,6 +2391,7 @@ sub ParseTokens( byref text_ as string, byref tokens as TokenArray, _
                         symIndex = AddSymbol( st, name_, k_, BlockWord( head.Kw ), _
                                               tokens[nameFirst].Start_, tokens[nameFirst].Length_, _
                                               head.Start_, tokens[lastIdx].Start_ + tokens[lastIdx].Length_ )
+                        SetArity_( st, symIndex, text_, tokens[nameFirst] )
                     end if
 
                     PushBlock( st, head.Kw, name_, head, symIndex )

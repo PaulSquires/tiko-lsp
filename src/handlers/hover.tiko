@@ -14,6 +14,20 @@
 #include once "../lsp/publish.ti"
 #include once "../utils/logging.ti"
 
+'' `found`, or when it is a type whose count is not `arity`, the type of the same name that has
+'' that count -- else `found` as it was.
+private function ArityPick_( byref syms as SymbolTable, byval found as long, byval arity as int32 ) as long
+    if( found < 0 ) then return found
+    if( IsTypeSymbol( syms.Items[found] ) = false ) then return found
+    if( syms.Items[found].Arity_ = arity ) then return found
+    for i as long = 0 to syms.Count( ) - 1
+        if( syms.Items[i].Arity_ <> arity ) then continue for
+        if( syms.Items[i].LowerName <> syms.Items[found].LowerName ) then continue for
+        if( syms.IsContainer( i ) ) then return i
+    next
+    return found
+end function
+
 function ResolveAtOffset( byval doc as TextDocumentPtr, byval offset as long, _
                           byref wordRangeStart as long, byref wordRangeEnd as long ) as long
     wordRangeStart = offset
@@ -41,7 +55,10 @@ function ResolveAtOffset( byval doc as TextDocumentPtr, byval offset as long, _
         return doc->Symbols( ).ResolveMember( word_ )
     end if
 
-    return doc->Symbols( ).Resolve( word_, offset )
+    '' A TYPE NAME picks by the count written after it (tiko-lang RFC 0023): the `Box` of
+    '' `dim as Box( of int32 ) b` is Box( of T ), and of `dim as Box b` the plain Box.
+    return ArityPick_( doc->Symbols( ), doc->Symbols( ).Resolve( word_, offset ), _
+                       OfArityOfText( mid( body, tok.Start_ + tok.Length_ + 1, 1024 ) ) )
 end function
 
 '' A NAME THIS FILE DOES NOT DECLARE: a sub in another workspace file, or a
@@ -114,12 +131,13 @@ private function MemberHover_( byref srv as Server, byval doc as TextDocumentPtr
     dim visible as containers.Array( of long )
     VisibleWithImports( srv, here, visible )
     dim as string want = FinalTypeName( srv, visible, typeName )
+    dim as long pass = OwnerPass( srv, visible, want )      '' Box( of T ) by its key (RFC 0023)
 
     for v as long = 0 to visible.Count( ) - 1
         dim as long f = visible[v]
         for t as long = 0 to srv.Index->FileSymbolCount( f ) - 1
             dim as SymbolInfo owner = srv.Index->SymbolAt( f, t )
-            if( owner.LowerName <> want ) then continue for
+            if( TypeKeyMatch( owner, want, pass ) = false ) then continue for
             select case owner.Kind_
                 case SYM_STRUCT, SYM_CLASS, SYM_ENUM, SYM_NAMESPACE, SYM_INTERFACE
                 case else
@@ -216,10 +234,11 @@ end function
 '' in this file, then in what it can see; the name as given when neither has it.
 private function DisplayTypeName_( byref srv as Server, byval doc as TextDocumentPtr, _
                                    byref typeName as string ) as string
+    '' A generic's key, ``box`1``, finds Box( of T ) and is never shown (tiko-lang RFC 0023).
     dim as string want = lcase( typeName )
     for i as long = 0 to doc->Symbols( ).Count( ) - 1
         dim as SymbolInfo s = doc->Symbols( ).Items[i]
-        if( s.LowerName = want andalso IsTypeSymbol( s ) ) then return s.Name_
+        if( TypeKey( s ) = want andalso IsTypeSymbol( s ) ) then return s.Name_
     next
     dim as long here = srv.Index->IndexOfUri( doc->Uri( ) )
     if( here >= 0 ) then
@@ -228,11 +247,11 @@ private function DisplayTypeName_( byref srv as Server, byval doc as TextDocumen
         for v as long = 0 to visible.Count( ) - 1
             for t as long = 0 to srv.Index->FileSymbolCount( visible[v] ) - 1
                 dim as SymbolInfo s = srv.Index->SymbolAt( visible[v], t )
-                if( s.LowerName = want andalso IsTypeSymbol( s ) ) then return s.Name_
+                if( TypeKey( s ) = want andalso IsTypeSymbol( s ) ) then return s.Name_
             next
         next
     end if
-    return typeName
+    return BareTypeKey( typeName )
 end function
 
 '' THE HOVER OF A `var`: it has no `as <type>`, so its declaration line would be

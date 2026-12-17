@@ -250,7 +250,7 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
     '' line is what tells a reader `Fetch( 1 )` needs an `await`.
     dim as string task_ = AsyncTaskType( sym )
     if( len(task_) > 0 ) then
-        keyword_ = iif( task_ = "async.Task0", "async sub ", "async function " )
+        keyword_ = iif( task_ = "async.Task", "async sub ", "async function " )
     end if
 
     '' A GENERATOR the same way (design 0022 P2): a call gives the Generator `for each` walks.
@@ -272,7 +272,7 @@ function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
 
     if( len(task_) > 0 ) then
         out_ &= chr(10) & chr(10) & "A call gives `" & task_ & "`"
-        if( task_ = "async.Task0" ) then
+        if( task_ = "async.Task" ) then
             out_ &= ": `await` it to run it to the end."
         else
             out_ &= ": `await` it for the `" & mid( task_, 16, len(task_) - 17 ) & "`."
@@ -341,7 +341,7 @@ function AsyncTaskType( byref sym as SymbolInfo ) as string
     '' An async GENERATOR's call is a stream, not a Task (AsyncStreamType).
     if( sym.IsAsync_ = false orelse sym.IsGenerator_ ) then return ""
     dim as string t = ResultTypeOf_( sym )
-    if( len(t) = 0 ) then return "async.Task0"
+    if( len(t) = 0 ) then return "async.Task"      '' the plain Task (tiko-lang RFC 0023 R6; Task0 before)
     return "async.Task( of " & t & " )"
 end function
 
@@ -480,4 +480,68 @@ function BuiltinConstantHoverMarkdown( byref text_ as string, byref tokens as To
 
     return "```tiko" & chr(10) & decl & chr(10) & "```" & chr(10) & chr(10) & _
            "*built-in constant: the null pointer, which converts to every pointer type*"
+end function
+
+'' ----------------------------------------------------------------------------
+''  Type keys (tiko-lang RFC 0023)
+'' ----------------------------------------------------------------------------
+
+function TypeKey( byref sym as SymbolInfo ) as string
+    if( sym.Arity_ <= 0 ) then return sym.LowerName
+    return sym.LowerName & "`" & str( sym.Arity_ )
+end function
+
+function BareTypeKey( byref key_ as string ) as string
+    dim as int32 at_ = instr( key_, "`" )
+    if( at_ = 0 ) then return key_
+    return left( key_, at_ - 1 )
+end function
+
+function OfArityOfText( byref s as string ) as int32
+    dim as string t = ltrim( s, any " " & chr(9) )
+    if( left( t, 1 ) <> "(" ) then return 0
+    t = ltrim( mid( t, 2 ), any " " & chr(9) & chr(13) & chr(10) )
+    if( lcase( left( t, 3 ) ) <> "of " ) then return 0
+    dim as int32 depth = 0
+    dim as int32 n = 1
+    for i as int32 = 3 to len( t ) - 1
+        select case t[i]
+            case asc("(") : depth += 1
+            case asc(")")
+                if( depth = 0 ) then return n
+                depth -= 1
+            case asc(",")
+                if( depth = 0 ) then n += 1
+        end select
+    next
+    return n
+end function
+
+function TypeKeyMatch( byref sym as SymbolInfo, byref want as string, byval pass as long ) as boolean
+    if( pass = 0 ) then return ( TypeKey( sym ) = want )
+    return ( sym.LowerName = BareTypeKey( want ) )
+end function
+
+function OwnerTypeKey( byref name_ as string ) as string
+    '' The LAST dot outside parentheses ends the owner: `Box (of ns.X).Get`.
+    dim as int32 depth = 0
+    dim as int32 cut = 0
+    for i as int32 = 0 to len( name_ ) - 1
+        select case name_[i]
+            case asc("(") : depth += 1
+            case asc(")") : depth -= 1
+            case asc(".")
+                if( depth = 0 ) then cut = i + 1
+        end select
+    next
+    if( cut = 0 ) then return ""
+    dim as string owner = left( name_, cut - 1 )
+    '' Its own name: the last segment before any `(of ...)`, past a namespace qualifier.
+    dim as int32 lp = instr( owner, "(" )
+    dim as string nm = trim( iif( lp > 0, left( owner, lp - 1 ), owner ) )
+    dim as int32 dotAt = instrrev( nm, "." )
+    if( dotAt > 0 ) then nm = mid( nm, dotAt + 1 )
+    dim as int32 n = iif( lp > 0, OfArityOfText( mid( owner, lp ) ), 0 )
+    if( n <= 0 ) then return lcase( nm )
+    return lcase( nm ) & "`" & str( n )
 end function

@@ -138,6 +138,32 @@ scope
     end if
 end scope
 
+scope
+    '' One type name per number of type arguments (tiko-lang RFC 0023): each Box is its own
+    '' symbol, told apart by Arity_, and TypeKey is the key tiko-lang gives it.
+    Analyse( "type Box" & LF & "end type" & LF & _
+             "type Box( of T )" & LF & "end type" & LF & _
+             "class Box( of K, V )" & LF & "end class" & LF & _
+             "union Box( of A, B, C )" & LF & "    x as A" & LF & "end union" & LF )
+    dim as long n = 0
+    for i as long = 0 to g_Syms.Count( ) - 1
+        if( S_(i).LowerName <> "box" ) then continue for
+        AssertEqInt( S_(i).Arity_, n, "Box number " & n & " has " & n & " type parameters" )
+        AssertEqStr( TypeKey( S_(i) ), iif( n = 0, "box", "box`" & n ), "and the key tiko-lang gives it" )
+        n += 1
+    next
+    AssertEqInt( n, 4, "four Box symbols, none folded into another" )
+
+    AssertEqInt( OfArityOfText( "( of int32 )" ), 1, "( of int32 ) is one argument" )
+    AssertEqInt( OfArityOfText( "  (of K, Box( of A, B ))" ), 2, "a nested list's commas are its own" )
+    AssertEqInt( OfArityOfText( "( byval x as int32 )" ), 0, "a parameter list is no type-argument list" )
+    AssertEqStr( OwnerTypeKey( "Box (of T).Get" ), "box`1", "Box (of T).Get is Box( of T )'s" )
+    AssertEqStr( OwnerTypeKey( "ns.Box (of K, ns.V).Get" ), "box`2", "a qualified owner, a dot in its list" )
+    AssertEqStr( OwnerTypeKey( "Customer.SetName" ), "customer", "a plain owner keeps its name" )
+    AssertEqStr( OwnerTypeKey( "SetName" ), "", "and an undotted name has none" )
+    AssertEqStr( BareTypeKey( "box`2" ), "box", "BareTypeKey drops the count" )
+end scope
+
 '' ----------------------------------------------------------------------------
 TestGroup( "extraction: types, enums, namespaces" )
 
@@ -794,7 +820,7 @@ scope
 
     dim as long ti = Expect( "Tick", SYM_FUNCTION, "private async sub is a procedure" )
     AssertTrue( S_(ti).IsAsync_, "marked async after a modifier" )
-    AssertEqStr( AsyncTaskType( S_(ti) ), "async.Task0", "an async sub gives async.Task0" )
+    AssertEqStr( AsyncTaskType( S_(ti) ), "async.Task", "an async sub gives the plain async.Task (RFC 0023)" )
 
     dim as long nx = Expect( "Next_", SYM_METHOD, "declare async function in a type is a method" )
     AssertTrue( S_(nx).IsAsync_, "marked async" )
@@ -813,7 +839,7 @@ scope
     AssertContains( h, "`await` it for the `ustring`", "and what an await gives" )
     h = SymbolHoverMarkdown( S_(ti) )
     AssertContains( h, "async sub Tick", "an async sub's hover says sub" )
-    AssertContains( h, "A call gives `async.Task0`", "and Task0" )
+    AssertContains( h, "A call gives `async.Task`:", "and the plain Task" )
     AssertFalse( instr( SymbolHoverMarkdown( S_(pl) ), "async" ) > 0, "a plain function's hover never says async" )
 
     '' Where `await` is a keyword: inside an async body only, innermost body deciding.

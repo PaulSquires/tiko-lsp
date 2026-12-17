@@ -17,6 +17,12 @@ declare sub VisibleWithImports( byref srv as Server, byval here as long, _
 declare function FinalTypeName( byref srv as Server, byref visible as containers.Array( of long ), _
                                 byref typeName as string ) as string
 
+'' Which TypeKeyMatch pass finds the type key `want` among `visible`: 0 when some type, union,
+'' enum, namespace or interface there has that key exactly -- ``box`1`` for Box( of T ) --
+'' and 1 otherwise, when the bare name at any count is the best there is (tiko-lang RFC 0023).
+declare function OwnerPass( byref srv as Server, byref visible as containers.Array( of long ), _
+                            byref want as string ) as long
+
 '' The type NAME a `var` takes from its initializer -- symbol `symIndex` of
 '' `doc` -- walked as member completion walks `GetCustomer( ).`, through the
 '' files `doc` can see. As the chain names it (an alias stays an alias), not
