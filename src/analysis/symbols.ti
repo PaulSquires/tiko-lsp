@@ -104,7 +104,7 @@ type SymbolInfo
     Variants_     as string
 
     '' tiko-lang's `async sub` / `async function` (design 0022): a call gives a Task --
-    '' async.Task( of T ), or async.Task0 for a sub -- and `return` in the body gives the T.
+    '' async.Task( of T ), or the plain async.Task for a sub -- and `return` in the body gives the T.
     '' Set on a procedure, body or DECLARE; false for everything else.
     IsAsync_      as boolean
 
@@ -117,6 +117,12 @@ type SymbolInfo
     '' sequence's source text, `s`. Its type is `s.GetAsyncIterator( ).Value( )`'s, which
     '' StreamElementType reads (completion.tiko). Empty for every other symbol.
     EachSeq_      as string
+
+    '' A GENERIC TYPE's number of type parameters -- 1 for `type Box( of T )`, 2 for
+    '' `Box( of K, V )` -- and 0 for every other symbol. tiko-lang lets a type name exist once
+    '' per count (RFC 0023, D23): `Box`, `Box( of T )` and `Box( of T, U )` side by side, and a
+    '' reference takes the one of the count it writes. TypeKey is the name with it.
+    Arity_        as int32
 end type
 
 type SymbolArray as containers.Array( of SymbolInfo )
@@ -193,7 +199,7 @@ declare function IsMemberAccess( byref text_ as string, byref tokens as TokenArr
 declare function SymbolHoverMarkdown( byref sym as SymbolInfo ) as string
 
 '' The type a call to an async procedure gives: `async.Task( of T )` for an `async function
-'' ... as T`, `async.Task0` for an `async sub`. "" when `sym` is not async.
+'' ... as T`, `async.Task` for an `async sub`. "" when `sym` is not async.
 declare function AsyncTaskType( byref sym as SymbolInfo ) as string
 
 '' The type a call to a generator procedure gives (design 0022 P2): `containers.Generator( of
@@ -246,3 +252,30 @@ declare function DeriveHeadOf( byref text_ as string, byref tokens as TokenArray
 
 '' The human name for a kind, used in hover text.
 declare function SymbolKindName( byval kind as SymbolKind ) as string
+
+'' ----------------------------------------------------------------------------
+''  Type keys (tiko-lang RFC 0023, D23: one type name per number of type arguments)
+'' ----------------------------------------------------------------------------
+
+'' A type's KEY: its lower-case name, and for a generic its count, as tiko-lang keys it --
+'' `box` for the plain Box, ``box`1`` for Box( of T ). A type NAME read from a reference
+'' (`as Box( of int32 )`, `Box( of T ).Get`) is a key in the same form, so the two compare.
+declare function TypeKey( byref sym as SymbolInfo ) as string
+
+'' A key less its count: ``box`1`` -> `box`. A name with none is itself.
+declare function BareTypeKey( byref key_ as string ) as string
+
+'' The number of top-level arguments of a `( of A, B( of C ) )` list at the start of `s`,
+'' blanks before it skipped: 2 here. 0 when `s` does not open with one.
+declare function OfArityOfText( byref s as string ) as int32
+
+'' Does `sym` answer the type key `want`? Pass 0 asks for the key itself; pass 1, asked only
+'' when no symbol answered pass 0, for the bare name at any count -- how a key read from a
+'' reference that wrote no count still finds a lone generic (fbc-modern's `sub Box.Put`),
+'' and how a count nothing declares still finds the type a name has.
+declare function TypeKeyMatch( byref sym as SymbolInfo, byref want as string, byval pass as long ) as boolean
+
+'' The key of the type that owns an out-of-line member, from its name as the parser keeps it:
+'' `Box (of T).Get` -> ``box`1``, `Customer.SetName` -> `customer`, `NS.Box.Get` -> `box`.
+'' "" when the name is not dotted.
+declare function OwnerTypeKey( byref name_ as string ) as string
