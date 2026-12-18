@@ -2,6 +2,40 @@
 
 The extension's version is the version of the tiko-lsp server it includes.
 
+## 0.2.2
+
+- **Compiler diagnostics as you type**: the server now links tiko's own front end. Each open
+  document is checked by the compiler about 300 ms after the last keystroke, with every open
+  buffer seen as it stands in the editor, and the compiler's errors and warnings are published
+  with their code and range (a note comes as related information). Set
+  `initializationOptions.compilerDiagnostics` to `false` to turn this off.
+- **References and rename by symbol**: find-references and rename follow the compiler's
+  resolved uses, so two members with the same name in different types are told apart. Where the
+  compiler has no answer they fall back to matching the name.
+- **Formatting is `tiko fmt`**: document formatting gives the same bytes as `tiko fmt`.
+- **Sum types** (tiko 0.2.1): variants and their payload fields appear in the outline; hover on
+  a sum lists its variants, hover on a variant shows its fields; `case ` under `match s` offers
+  the variants of `s`'s type and `else`.
+- **Constant values on hover**: a constant or enum member shows its value, computed by the
+  compiler -- `const K = Sq( 4 )` shows `16` -- unless the declaration already writes it.
+- **async / await** (tiko 0.2.2): `async` before `sub` or `function`, and `await` inside an
+  async body, colour as keywords; elsewhere both stay names. Hover on an async procedure says
+  a call gives `async.Task( of T )` (the plain `async.Task` for a sub), and completion types the
+  call as that Task.
+- **Generators** (tiko 0.2.2): `generator` before a procedure word, and `yield` inside a
+  generator body, colour as keywords. A call to a generator is typed as
+  `containers.Generator( of T )` for hover and completion.
+- **Async streams** (tiko 0.2.2): a call to an `async generator function` gives
+  `async.AsyncStream( of T )`; `for each await v in s` declares `v`, typed from the stream, so
+  `v.` completes and hover shows its type.
+- **One type name per number of type arguments** (tiko 0.2.2): `Box`, `Box( of T )` and
+  `Box( of K, V )` may be declared side by side; completion, hover and go-to-definition take the
+  `Box` of the count written, and out-of-line members attach to the right one.
+- **Packages**: module resolution reads `tiko.lock`, so imports of fetched packages resolve to
+  the package store.
+- The tree-sitter grammar and the VS Code syntax know `async`, `await`, `generator`, `yield`
+  and `for each await`.
+
 ## 0.2.1
 
 - **`delegate`** (tiko 0.2.1): `as delegate function( ... )` and `delegate sub` colour
