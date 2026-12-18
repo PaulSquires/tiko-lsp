@@ -2,6 +2,10 @@
 
 The extension's version is the version of the tiko-lsp server it includes.
 
+## 0.2.3
+
+- Built with tiko 0.2.3, released in step with it. The server has no changes since 0.2.2.
+
 ## 0.2.2
 
 - **Compiler diagnostics as you type**: the server now links tiko's own front end. Each open
