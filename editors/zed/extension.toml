@@ -12,7 +12,7 @@ authors = ["Paul Squires"]
 # change the rev with it.
 [grammars.tiko]
 repository = "https://github.com/PaulSquires/tiko-tree-sitter"
-rev = "7a22823f18b4b1b852a68dccd40fe916c2aecc81"
+rev = "a3a8de3e0bf48dd8e89c41becf7767b9a9533cb9"
 
 [language_servers.tiko-lsp]
 name = "tiko-lsp"
