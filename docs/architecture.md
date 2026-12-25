@@ -269,6 +269,22 @@ the byte, the rest of the file simply does not exist, and the object links with
 "undefined reference" errors that name functions plainly visible in the source.
 Worth remembering when a build fails that way.
 
+## Another machine's files
+
+Opening a project contacts no other machine. A path a project's files name -- a directive, a
+manifest, `tiko.lock`, or the compiler's answer about them -- is left alone when it is on a
+Windows share, or is a device, unless the user or the editor named something on that same share: a
+workspace folder, an open document, a setting, the environment. So a project kept on a server
+works. The rule is `RefusesPath` in [workspace.tiko](../src/workspace/workspace.tiko), and it is
+tiko-lang's own (`NetworkShare`, `src/source/manager.tiko`).
+
+- `ReadSourceFile`, `PathIsFile` and `PathIsDir` apply it. Use them, not `fs.IsFile` or `open`,
+  for any path a project had a say in, and `TrustPath` for one the user gave.
+- `tiko metadata` and `tiko --print-cincludes` open what a project names, so they are not run on
+  one that names such a path in its manifest, its lock or its indexed sources; the log says so.
+  What only a C header, or the source of a package outside the workspace, names is not seen here:
+  that needs a mode of the compiler's.
+
 ## Position encoding
 
 LSP positions count **UTF-16 code units** unless the client and server agree

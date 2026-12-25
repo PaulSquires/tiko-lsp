@@ -1,0 +1,5 @@
+#module "row"
+
+public function RightRow( ) as int32
+    return 1
+end function

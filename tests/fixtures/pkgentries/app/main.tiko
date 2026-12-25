@@ -1,0 +1,6 @@
+#import "csv/row" as csvRow
+#import "zip/row" as zipRow
+#import "ini/row" as iniRow
+#import "gone/row" as goneRow
+
+print 1

@@ -56,6 +56,85 @@ function NormalizePath( byref path_ as string ) as string
     return resolved.Value( )
 end function
 
+'' ---- another machine's files (workspace.ti) ------------------------------------------
+
+function NetworkShareByWindows( byref path_ as string ) as string
+    if( len(path_) < 2 ) then return ""
+    if( path_[0] <> 47 andalso path_[0] <> 92 ) then return ""
+    dim as string s = lcase( path_ )
+    for i as long = 0 to len(s) - 1
+        if( s[i] = 92 ) then s[i] = 47
+    next
+    if( left( s, 4 ) = "/??/" ) then s = "//?/" & mid( s, 5 )     '' NT's own spelling, taken as it is
+    if( left( s, 2 ) <> "//" ) then return ""
+    if( left( s, 4 ) = "//?/" ) then
+        '' The long form is taken as it is written: one with a '..' in it says nothing for sure.
+        '' In any other, Windows takes no '..' out of the share.
+        if( instr( s, ".." ) > 0 ) then return "//"
+        if( mid( s, 6, 2 ) = ":/" ) then return ""
+        if( mid( s, 5, 4 ) <> "unc/" ) then return "//"
+        s = "//" & mid( s, 9 )
+    elseif( left( s, 4 ) = "//./" ) then
+        return "//"
+    end if
+    dim as long a = instr( 3, s, "/" )
+    if( a <= 3 ) then return "//"
+    dim as long b = instr( a + 1, s, "/" )
+    if( b = 0 ) then return s & "/"
+    return left( s, b )
+end function
+
+'' The message loop adds a share while a worker asks about one.
+dim shared as any ptr g_trustMutex
+dim shared as PathArray g_trusted
+
+private sub InitTrustMutex constructor
+    g_trustMutex = mutexcreate( )
+end sub
+
+private function IsTrustedShare_( byref share as string ) as boolean
+    dim as boolean r = false
+    mutexlock( g_trustMutex )
+    for i as long = 0 to g_trusted.Count( ) - 1
+        if( g_trusted[i] = share ) then r = true
+    next
+    mutexunlock( g_trustMutex )
+    return r
+end function
+
+private function ShareOf_( byref path_ as string ) as string
+#ifdef __FB_WIN32__
+    return NetworkShareByWindows( path_ )
+#else
+    return ""
+#endif
+end function
+
+sub TrustPath( byref path_ as string )
+    dim as string share = ShareOf_( path_ )
+    if( len(share) <= 2 orelse instr( share, ".." ) > 0 ) then exit sub
+    if( IsTrustedShare_( share ) ) then exit sub
+    mutexlock( g_trustMutex )
+    g_trusted.Push( share )
+    mutexunlock( g_trustMutex )
+end sub
+
+function RefusesPath( byref path_ as string ) as boolean
+    dim as string share = ShareOf_( path_ )
+    if( len(share) = 0 ) then return false
+    return IsTrustedShare_( share ) = false
+end function
+
+function PathIsFile( byref path_ as string ) as boolean
+    if( RefusesPath( path_ ) ) then return false
+    return fs.IsFile( path_ )
+end function
+
+function PathIsDir( byref path_ as string ) as boolean
+    if( RefusesPath( path_ ) ) then return false
+    return fs.IsDir( path_ )
+end function
+
 sub ScanFolder( byref rootPath as string, byref scan as WorkspaceScan )
     if( len(rootPath) = 0 ) then exit sub
 
@@ -128,6 +207,7 @@ end sub
 function ReadSourceFile( byref path_ as string, byref outText as string, _
                          byval maxBytes as longint ) as boolean
     outText = ""
+    if( RefusesPath( path_ ) ) then return false
 
     mutexlock( g_fileMutex )
     dim as long f = freefile( )

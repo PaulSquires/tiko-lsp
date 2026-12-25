@@ -150,6 +150,13 @@ sub LoadCIncludes( byref idx as SymbolIndex, byval fresh as boolean )
     dim as long n = idx.FileCount( )
     for f as long = 0 to n - 1
         if( idx.HasCIncludes( f ) = false ) then continue for
+        '' The compiler would open what the file, or its project, names on another machine.
+        if( idx.NamesNetworkPath( f ) orelse _
+            ManifestNamesNetwork( ManifestDirAbove( DirOf_( idx.FilePath( f ) ) ) ) ) then
+            LogWarn( "tiko --print-cincludes: not run for " & idx.FilePath( f ) & _
+                     " -- it or its project names a path on another machine" )
+            continue for
+        end if
         if( QueryFile( idx, idx.FilePath( f ) ) = false ) then exit for
     next
 end sub
