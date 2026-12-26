@@ -344,7 +344,7 @@ headers, 192,697 symbols, a 2.0 s full build on the worker thread; completion th
 "initializationOptions": { "compilerPath": "C:/dev/tiko-editor-tiko/toolchains/tiko-windows/tiko.exe" }
 ```
 
-With a compiler named, the server runs `tiko metadata --manifest . --format json` in the
+With a compiler named, the server runs `tiko metadata --look-only --manifest . --format json` in the
 directory of each workspace folder's `tiko.toml` (the one at or above the folder) before
 every full workspace build -- the first, and the one a changed `tiko.toml` starts. What it
 says comes FIRST in resolution: the directory the compiler resolved each module chain to,
@@ -353,6 +353,11 @@ in for them), its `pkg`, and each root's include directories when `includePaths`
 set. The server's own resolver stays behind it as the fallback -- no compiler, a compiler
 that fails, a module no target reaches. It is **never run for diagnostics**, and its output
 never reaches stdout: both of its streams are pipes the server reads.
+
+`--look-only` keeps the compiler from opening a path on another machine, fetching a package
+or writing `tiko.lock`. **A tiko that has no such option is not run**: the log says so once,
+and the server resolves imports by itself, as it does with no compiler. A package that has
+not been fetched yet resolves after the first build.
 
 The request `tiko/metadata` (`{"textDocument":{"uri":...}}`, or no document for the first
 package) answers `{"manifest": <tiko.toml URI>, "metadata": <tiko metadata's object>}` --
@@ -367,7 +372,7 @@ including is read at the next full build, not as it is typed.
 ### C headers -- `#cinclude`
 
 `#cinclude "raylib.h"` imports a C header, which this server cannot read. With
-`compilerPath` set it asks the compiler instead: `tiko --print-cincludes <file>`, on the
+`compilerPath` set it asks the compiler instead: `tiko --look-only --print-cincludes <file>`, on the
 worker, for each file that holds a `#cinclude`, run in the package's directory. tiko imports
 each header exactly as a build does -- the same cache, so a project that has been built
 answers at once -- and says where the FreeBASIC binding is; the server indexes it as an

@@ -1270,6 +1270,19 @@ scope
     AssertTrue( MetadataFor( "", md, js ), "and keeps its answer" )
     AssertEqInt( MetadataManifestCount( ), 1, "once: two folders under one manifest ask once" )
 
+    '' A compiler from before --look-only would open and fetch what the project names. It answers the
+    '' old question, so an answer here would mean it had been asked.
+#ifdef __FB_WIN32__
+    SetCompilerPath( g_Root & NativePath( "\bin\fake_tiko_old.exe" ) )
+#else
+    SetCompilerPath( g_Root & "/bin/fake_tiko_old" )
+#endif
+    AssertFalse( CompilerLooksOnly( ), "an older compiler has no --look-only" )
+    LoadMetadata( roots )
+    AssertEqInt( MetadataManifestCount( ), 0, "and is not run on a project" )
+    SetCompilerPath( fakeExe )
+    AssertTrue( CompilerLooksOnly( ), "a current one has it" )
+
     SetCompilerPath( g_Root & NativePath( "\bin\no_such_tiko.exe" ) )
     LoadMetadata( roots )
     AssertEqStr( MetadataModuleDir( mainFile, "gadgets" ), "", "a compiler that cannot run leaves nothing known" )
@@ -1346,6 +1359,17 @@ scope
     AssertEqStr( lcase( CIncludeBinding( idx.FilePath( m ), "FAKE.H" ) ), lcase( idx.FilePath( b ) ), _
                  "the store answers by includer and header, case aside" )
     AssertFalse( AcceptCIncludes( "{""format"":2}" ), "an answer in another format is refused" )
+
+    '' Nor is a compiler from before --look-only asked about a header.
+#ifdef __FB_WIN32__
+    SetCompilerPath( g_Root & NativePath( "\bin\fake_tiko_old.exe" ) )
+#else
+    SetCompilerPath( g_Root & "/bin/fake_tiko_old" )
+#endif
+    dim as SymbolIndex older
+    BuildCincWs( older )
+    AssertEqInt( older.IncludeAt( FileEndingIn( older, NativePath( "cinc\ws\main.bas" ) ), 0 ).ToFile, -1, _
+                 "a compiler with no --look-only is not asked for a binding" )
 
     '' A compiler that cannot run leaves the edges unresolved and nothing broken.
     SetCompilerPath( g_Root & NativePath( "\bin\no_such_tiko.exe" ) )

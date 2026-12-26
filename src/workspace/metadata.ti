@@ -35,14 +35,22 @@
 declare sub SetCompilerPath( byref path_ as string )
 declare function CompilerPath( ) as string
 
-'' Runs `tiko metadata` for the manifest at or above each of `roots` and REPLACES
+'' MAY THE COMPILER BE RUN ON A PROJECT AT ALL? Only one that has `--look-only`: without it, tiko
+'' opens what the project names on another machine, fetches its packages and writes its
+'' tiko.lock, and a project is looked at here before anyone has said it is to be built. An
+'' older compiler is therefore not run -- said once in the log -- and the server resolves by
+'' itself, as it does with no compiler. The question is put to the compiler alone, in its own
+'' folder, so nothing in a project has a say in the answer. Runs a process: worker only.
+declare function CompilerLooksOnly( ) as boolean
+
+'' Runs `tiko metadata --look-only` for the manifest at or above each of `roots` and REPLACES
 '' everything known with what it says. Blocks for as long as the compiler takes
 '' (at most 30 seconds per manifest): call it from the index worker, never from
 '' the message loop. A no-op when no compiler is configured.
 ''
-'' NOT RUN for a manifest whose project names a path on another machine (ManifestNamesNetwork,
-'' or a file of `naming` below it): the compiler opens what a project names, and looking at one
-'' must not. Its imports are then resolved without the compiler.
+'' NOT RUN with a compiler that has no `--look-only`, nor for a manifest whose project names a path
+'' on another machine (ManifestNamesNetwork, or a file of `naming` below it): looking at a project
+'' must not open one. Its imports are then resolved without the compiler.
 declare sub LoadMetadata( byref roots as PathArray, byval naming as PathArray ptr = 0 )
 
 '' Takes one `tiko metadata` answer for the manifest in `manifestDir` (native,

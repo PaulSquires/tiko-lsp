@@ -282,8 +282,12 @@ tiko-lang's own (`NetworkShare`, `src/source/manager.tiko`).
   for any path a project had a say in, and `TrustPath` for one the user gave.
 - `tiko metadata` and `tiko --print-cincludes` open what a project names, so they are not run on
   one that names such a path in its manifest, its lock or its indexed sources; the log says so.
-  What only a C header, or the source of a package outside the workspace, names is not seen here:
-  that needs a mode of the compiler's.
+  What only a C header, or the source of a package outside the workspace, names is not seen here,
+  so both are run with the compiler's `--look-only`: it opens no path on another machine, fetches
+  nothing and writes no `tiko.lock`.
+- A compiler from before `--look-only` is not run at all. `CompilerLooksOnly` asks it before each
+  of the two, with `--look-only --version` in the compiler's own folder, and the log says it is left
+  out. Imports are then resolved by the server alone, and a `#cinclude` has no binding.
 
 ## Position encoding
 

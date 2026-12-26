@@ -79,6 +79,8 @@ echo "[8/14] completion tests"
 echo "[9/14] workspace tests"
 # tests/fake_tiko stands in for `tiko metadata`.
 "$TIKO" -w all "$ROOT/tests/fake_tiko.tiko" -x "$ROOT/bin/fake_tiko"
+# ...and, by that name, for a compiler from before --look-only.
+cp "$ROOT/bin/fake_tiko" "$ROOT/bin/fake_tiko_old"
 "$TIKO" -w all -mt "$ROOT/tests/test_workspace.tiko" \
     "$ROOT/src/workspace/workspace.tiko" "$ROOT/src/workspace/symbol_index.tiko" "$ROOT/src/workspace/modules.tiko" "$ROOT/src/analysis/includes.tiko" \
     "$ROOT/src/workspace/index_builder.tiko" "$ROOT/src/workspace/metadata.tiko" "$ROOT/src/workspace/cincludes.tiko" \

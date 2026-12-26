@@ -28,7 +28,7 @@ The author amended the "no compiler subprocess for analysis" rule for this on 20
 (it had already been amended for `tiko metadata`). With `initializationOptions.compilerPath`
 set, the worker runs
 
-    tiko --print-cincludes [-i <include dir>]... <file>
+    tiko --look-only --print-cincludes [-i <include dir>]... <file>
 
 for each file that itself holds a `#cinclude`, in the package's directory (the working
 directory is part of tiko's cache key, so this is what shares a build's cached bindings),
@@ -74,6 +74,10 @@ cap (256 MB) — windows.h's binding is several times a source file's 4 MB.
   asks again) or at the next full build, not as it is typed.
 - The compiler is asked with the host target and no `-cinclude`/`-cdefine` beyond what the
   file's own `#cmdline` gives; a `tiko.toml` target that adds them is not consulted.
+
+**A compiler without `--look-only` is not asked.** The option keeps it from opening a path on
+another machine, fetching a package or writing `tiko.lock`; see
+[architecture.md](architecture.md).
 
 ## Verified
 
