@@ -91,6 +91,7 @@ private function QueryFile( byref idx as SymbolIndex, byref path_ as string ) as
     if( len(cwd) = 0 ) then cwd = here
 
     dim args as containers.Array( of string )
+    args.Push( "--look-only" )
     args.Push( "--print-cincludes" )
     '' The directories an `#include` on the way to a `#cinclude` is found in.
     dim as PathArray incs = ToolchainIncDirs( )
@@ -148,6 +149,7 @@ sub LoadCIncludes( byref idx as SymbolIndex, byval fresh as boolean )
 
     '' The files known NOW: a binding indexed below has no #cinclude of its own.
     dim as long n = idx.FileCount( )
+    dim as boolean asked = false
     for f as long = 0 to n - 1
         if( idx.HasCIncludes( f ) = false ) then continue for
         '' The compiler would open what the file, or its project, names on another machine.
@@ -156,6 +158,10 @@ sub LoadCIncludes( byref idx as SymbolIndex, byval fresh as boolean )
             LogWarn( "tiko --print-cincludes: not run for " & idx.FilePath( f ) & _
                      " -- it or its project names a path on another machine" )
             continue for
+        end if
+        if( asked = false ) then
+            if( CompilerLooksOnly( ) = false ) then exit for
+            asked = true
         end if
         if( QueryFile( idx, idx.FilePath( f ) ) = false ) then exit for
     next

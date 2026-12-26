@@ -11,6 +11,7 @@
 #include once "../utils/logging.ti"
 
 const METADATA_TIMEOUT_MS = 30000
+const LOOKONLY_TIMEOUT_MS = 10000
 
 #ifdef __FB_WIN32__
 const NATIVE_SEP = "\"
@@ -22,6 +23,7 @@ const NATIVE_SEP = "/"
 '' LoadMetadata and ClearMetadata, all under g_metaMutex.
 dim shared as any ptr   g_metaMutex
 dim shared as string    g_compiler
+dim shared as string    g_refused          '' the compiler the log was last told is not run
 
 dim shared as PathArray g_manDirs         '' one per manifest
 dim shared as PathArray g_manJson         '' ...and what the compiler printed for it
@@ -162,11 +164,36 @@ private function FirstLine( byref s as string ) as string
     return trim( left( s, e - 1 ), any chr(13) & " " )
 end function
 
+function CompilerLooksOnly( ) as boolean
+    dim args as containers.Array( of string )
+    args.Push( "--look-only" )
+    args.Push( "--version" )
+    dim as string here = left( g_compiler, instrrev( g_compiler, any "\/" ) )
+    dim as ProcessResult r = RunCaptured( g_compiler, args, here, LOOKONLY_TIMEOUT_MS )
+    if( r.Started andalso r.TimedOut = false andalso r.Exit_ = 0 ) then
+        g_refused = ""
+        return true
+    end if
+    if( g_refused <> g_compiler ) then
+        g_refused = g_compiler
+        if( r.Started = false ) then
+            LogWarn( "could not run " & g_compiler & " -- resolving without it" )
+        elseif( r.TimedOut ) then
+            LogWarn( g_compiler & " did not answer --version -- resolving without it" )
+        else
+            LogWarn( g_compiler & " has no --look-only, so it is not run on a project that is only being " & _
+                     "looked at; imports are resolved without it and #cinclude is not. Update tiko." )
+        end if
+    end if
+    return false
+end function
+
 sub LoadMetadata( byref roots as PathArray, byval naming as PathArray ptr = 0 )
     if( len(g_compiler) = 0 ) then exit sub
     ClearMetadata( )
 
     dim seen as PathArray
+    dim as boolean asked = false
     for i as long = 0 to roots.Count( ) - 1
         dim as string md = ManifestDirAbove( NormalizePath( roots[i] ) )
         if( len(md) = 0 ) then continue for
@@ -193,11 +220,17 @@ sub LoadMetadata( byref roots as PathArray, byval naming as PathArray ptr = 0 )
             continue for
         end if
 
+        if( asked = false ) then
+            if( CompilerLooksOnly( ) = false ) then exit for
+            asked = true
+        end if
+
         '' Run IN the manifest's directory, naming it as '.': a target's `-i` options are
         '' read against the current directory, and every path that comes back is then
         '' relative to the one directory Resolve reads it against.
         dim args as containers.Array( of string )
         args.Push( "metadata" )
+        args.Push( "--look-only" )
         args.Push( "--manifest" )
         args.Push( "." )
         args.Push( "--format" )
