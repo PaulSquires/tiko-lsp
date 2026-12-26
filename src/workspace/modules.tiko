@@ -4,6 +4,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#import "std/hash"
 #include once "modules.ti"
 #include once "metadata.ti"
 
@@ -68,12 +69,108 @@ private function GitIdPath_( byref id as string ) as string
         if( ((c >= 97 andalso c <= 122) orelse (c >= 48 andalso c <= 57) orelse c = 46 orelse c = 45 _
              orelse c = 95 orelse c = 47) = false ) then s[i] = 95
     next
+    '' ...and none of dots only (its NoDotSegments), so it stays a directory below _git.
+    dim as long first_ = 0
+    for i as long = 0 to len(s)
+        if( i < len(s) ) then
+            if( s[i] <> 47 ) then continue for
+        end if
+        dim as boolean dots = true
+        for k as long = first_ to i - 1
+            if( s[k] <> 46 ) then dots = false
+        next
+        if( dots ) then
+            for k as long = first_ to i - 1
+                s[k] = 95
+            next
+        end if
+        first_ = i + 1
+    next
     return s
 end function
 
+const TREE_PREFIX = "sha256-tree1:"
+
+'' The tree of a finished store entry -- what <entry>.tree says -- or "".
+private function EntryTree_( byref entryDir as string ) as string
+    dim as string t
+    if( PathIsDir( entryDir ) = false ) then return ""
+    if( ReadSourceFile( entryDir & ".tree", t ) = false ) then return ""
+    t = trim( t, any chr( 9, 10, 13, 32 ) )
+    return iif( left( t, len(TREE_PREFIX) ) = TREE_PREFIX, t, "" )
+end function
+
+'' Is the entry this tree, with no target's natives but those the lock names? A native's tree
+'' is the first line of <entry>.native-<target>, after "pending " while it is being copied.
+private function EntryFits_( byref entryDir as string, byref tree as string, byref natives as PathArray ) as boolean
+    if( EntryTree_( entryDir ) <> tree ) then return false
+    dim as string parent = DirPart( entryDir )
+    dim as string pre = mid( entryDir, len(parent) + 2 ) & ".native-"
+    dim entries as containers.Array( of fs.DirEntry )
+    if( fs.ListDir( parent, entries ).IsOk( ) = false ) then return true
+    for i as long = 0 to entries.Count( ) - 1
+        dim as string nm = entries[i].Name( )
+        if( left( nm, len(pre) ) <> pre ) then continue for
+        dim as string have, want = "", target = mid( nm, len(pre) + 1 )
+        ReadSourceFile( parent & "/" & nm, have )
+        have = trim( left( have, instr( have & chr(10), chr(10) ) - 1 ), any chr( 9, 13, 32 ) )
+        if( left( have, 8 ) = "pending " ) then have = mid( have, 9 )
+        for k as long = 0 to natives.Count( ) - 1
+            if( left( natives[k], len(target) + 1 ) = target & "=" ) then
+                want = mid( natives[k], instrrev( natives[k], "#" ) + 1 )
+                exit for
+            end if
+        next
+        if( have <> want ) then return false
+    next
+    return true
+end function
+
+'' AN INDEX PACKAGE'S ENTRY, as tiko-lang's IndexEntryDir names it: <owner>/<name>/<version>,
+'' unless that is there with other files than this lock names -- another tree, or another
+'' target's natives. Then it is <version>_<the first 32 digits of the hash of the lock's own
+'' tree and natives>, and a package not fetched under that name is not found: the files at
+'' <version> are not the ones the project builds with. `natives`: "<target>=<url>#<tree>".
+private function IndexEntryDir_( byref root as string, byref id as string, byref version_ as string, _
+                                 byref tree as string, byref natives as PathArray ) as string
+    dim as string plain = root & "/" & id & "/" & version_
+    if( len( EntryTree_( plain ) ) = 0 ) then return plain
+    if( EntryFits_( plain, tree, natives ) ) then return plain
+    dim key_ as PathArray
+    key_.Push( tree & chr(10) )
+    for i as long = 0 to natives.Count( ) - 1
+        dim as string n = natives[i]
+        key_.Push( left( n, instr( n, "=" ) ) & mid( n, instrrev( n, "#" ) + 1 ) & chr(10) )
+    next
+    for i as long = 1 to key_.Count( ) - 1
+        for k as long = i to 1 step -1
+            if( key_[k - 1] <= key_[k] ) then exit for
+            swap key_[k - 1], key_[k]
+        next
+    next
+    dim as string all_ = ""
+    for i as long = 0 to key_.Count( ) - 1
+        all_ &= key_[i]
+    next
+    dim as string hex_ = hash.DigestHex( hash.HASH_SHA256, all_ )
+    return plain & "_" & left( hex_, 32 )
+end function
+
+'' The strings of a one-line TOML array of basic strings, as tiko writes it.
+private sub ArrayStrings_( byref v as string, byref out_ as PathArray )
+    out_.Clear( )
+    dim as long a = instr( v, chr(34) )
+    while( a > 0 )
+        dim as long b = instr( a + 1, v, chr(34) )
+        if( b = 0 ) then exit while
+        out_.Push( mid( v, a + 1, b - a - 1 ) )
+        a = instr( b + 1, v, chr(34) )
+    wend
+end sub
+
 '' TIKO.LOCK BESIDE THE MANIFEST (tiko-lang PACKAGES-0.2.1 §5.3): each [[root]] whose 'from'
 '' is this package maps a local name to a package id, and that id's [[package]] to its
-'' directory in the store -- <owner>/<name>/<version> from an index, _url/<tree hex>,
+'' directory in the store -- IndexEntryDir_ above from an index, _url/<tree hex>,
 '' _git/<host/path>/<rev>. Only a package already fetched is a candidate: this never fetches.
 private sub ReadLock_( byref dir_ as string, byref name_ as string, _
                        byref depNames as PathArray, byref depPaths as PathArray )
@@ -116,7 +213,9 @@ private sub ReadLock_( byref dir_ as string, byref name_ as string, _
             dim as string kind = LockField_( q, "kind" ), d = ""
             select case kind
             case "index"
-                d = root & "/" & id & "/" & LockField_( q, "version" )
+                dim natives as PathArray
+                ArrayStrings_( LockField_( q, "natives" ), natives )
+                d = IndexEntryDir_( root, id, LockField_( q, "version" ), LockField_( q, "tree" ), natives )
             case "url"
                 dim as string t = LockField_( q, "tree" )
                 d = root & "/_url/" & mid( t, instr( t, ":" ) + 1 )
@@ -203,8 +302,8 @@ function ManifestFileIn( byref dir_ as string ) as string
 #else
     dim as string sep = "/"
 #endif
-    if( fs.IsFile( dir_ & sep & "project.toml" ) ) then return dir_ & sep & "project.toml"
-    if( fs.IsFile( dir_ & sep & "tiko.toml" ) ) then return dir_ & sep & "tiko.toml"
+    if( PathIsFile( dir_ & sep & "project.toml" ) ) then return dir_ & sep & "project.toml"
+    if( PathIsFile( dir_ & sep & "tiko.toml" ) ) then return dir_ & sep & "tiko.toml"
     return ""
 end function
 
@@ -220,6 +319,99 @@ function IsManifestPath( byref path_ as string ) as boolean
         end if
     next
     return low = "project.toml" orelse low = "tiko.toml"
+end function
+
+'' Is there a refused path in s -- at its start, or after an option's name ('-i\\host')? Two
+'' slashes after a ':' are a URL's; four are a file URL's path that begins with two.
+private function StringNamesNetwork_( byref s as string ) as boolean
+    dim as long i = 0
+    while( i < len(s) )
+        if( s[i] <> 47 andalso s[i] <> 92 ) then
+            i += 1
+            continue while
+        end if
+        if( i > 0 ) then
+            if( s[i - 1] = 58 andalso mid( s, i + 1, 2 ) = "//" ) then
+                i += 2
+                continue while
+            end if
+        end if
+        if( RefusesPath( mid( s, i + 1 ) ) ) then return true
+        i += 1
+    wend
+    return false
+end function
+
+'' ...in any string of a TOML text? A basic string's escapes are undone first.
+private function TomlNamesNetwork_( byref text_ as string ) as boolean
+    dim as long i = 0, n = len(text_)
+    while( i < n )
+        dim as ubyte q = text_[i]
+        i += 1
+        if( q = asc( "#" ) ) then
+            while( i < n andalso text_[i] <> 10 )
+                i += 1
+            wend
+            continue while
+        end if
+        if( q <> 34 andalso q <> 39 ) then continue while
+        dim as string s = ""
+        while( i < n andalso text_[i] <> q andalso text_[i] <> 10 )
+            dim as ubyte c = text_[i]
+            i += 1
+            if( c = 92 andalso q = 34 andalso i < n ) then
+                dim as ubyte e = text_[i]
+                i += 1
+                select case e
+                case asc( "u" ), asc( "U" )
+                    dim as long digits = iif( e = asc( "u" ), 4, 8 )
+                    dim as ulong cp = valuint( "&h" & mid( text_, i + 1, digits ) )
+                    i += digits
+                    c = iif( cp < 128, cp, 63 )
+                case 92, 47
+                    c = e
+                case else
+                    c = 63
+                end select
+            end if
+            s &= chr( c )
+        wend
+        i += 1
+        if( StringNamesNetwork_( s ) ) then return true
+    wend
+    return false
+end function
+
+function ManifestNamesNetwork( byref dir_ as string ) as boolean
+    if( len(dir_) = 0 ) then return false
+    dim dirs as PathArray
+    dirs.Push( dir_ )
+    dim as long k = 0
+    while( k < dirs.Count( ) andalso k < 256 )
+        dim as string d = dirs[k], text_
+        k += 1
+        if( RefusesPath( d ) ) then return true
+        dim as string mf = ManifestFileIn( d )
+        if( len(mf) = 0 ) then continue while
+        if( ReadSourceFile( mf, text_ ) ) then
+            if( TomlNamesNetwork_( text_ ) ) then return true
+        end if
+        if( ReadSourceFile( JoinNative( d, "tiko.lock" ), text_ ) ) then
+            if( TomlNamesNetwork_( text_ ) ) then return true
+        end if
+        dim as string nm
+        dim depNames as PathArray
+        dim depPaths as PathArray
+        ReadManifest( d, nm, depNames, depPaths )
+        for i as long = 0 to depPaths.Count( ) - 1
+            dim as boolean known = false
+            for j as long = 0 to dirs.Count( ) - 1
+                if( lcase( dirs[j] ) = lcase( depPaths[i] ) ) then known = true
+            next
+            if( known = false ) then dirs.Push( depPaths[i] )
+        next
+    wend
+    return false
 end function
 
 function ManifestDirAbove( byref dir_ as string ) as string
@@ -242,7 +434,9 @@ sub SetConfiguredPackageDirs( byref dirs as PathArray )
     g_configuredPackageDirs.Clear( )
     for i as long = 0 to dirs.Count( ) - 1
         dim as string d = NormalizePath( dirs[i] )
-        if( len(d) > 0 ) then g_configuredPackageDirs.Push( d )
+        if( len(d) = 0 ) then continue for
+        TrustPath( d )
+        g_configuredPackageDirs.Push( d )
     next
 end sub
 
@@ -317,6 +511,15 @@ sub CacheToolchainOnPath( )
     g_pathIncDir = BesideTikoOnPath_( "inc" )
     g_pathTiko   = TikoExeOnPath_( )
     g_pathWalked = true
+    '' The user's own environment, never a project's: what is on a share there may be read.
+    TrustPath( g_pathPkgDir )
+    TrustPath( g_pathIncDir )
+    TrustPath( exepath( ) )
+    dim as string vars( 0 to 7 ) = { "TIKO_PKG", "TIKO_INCLUDE", "TIKO_PKGSTORE", "TIKO_MODCACHE", _
+                                     "LOCALAPPDATA", "USERPROFILE", "TEMP", "TIKO_PATH" }
+    for i as long = 0 to 7
+        TrustPath( environ( vars( i ) ) )
+    next
 end sub
 
 function TikoOnPath( ) as string
@@ -425,7 +628,9 @@ sub SetConfiguredIncludeDirs( byref dirs as PathArray )
     g_configuredIncludeDirs.Clear( )
     for i as long = 0 to dirs.Count( ) - 1
         dim as string d = NormalizePath( dirs[i] )
-        if( len(d) > 0 ) then g_configuredIncludeDirs.Push( d )
+        if( len(d) = 0 ) then continue for
+        TrustPath( d )
+        g_configuredIncludeDirs.Push( d )
     next
 end sub
 

@@ -40,9 +40,33 @@ declare sub ScanFolder( byref rootPath as string, byref scan as WorkspaceScan )
 '' `C:\dev\p\x.bas` are the same file and must not be indexed twice.
 declare function NormalizePath( byref path_ as string ) as string
 
+'' ---- ANOTHER MACHINE'S FILES -------------------------------------------------------
+''
+'' Reading a project contacts no other machine. A project is somebody's files, and a path in one
+'' may name any host; Windows connects, and signs in, to a host merely named in an open. A path
+'' on another machine is therefore REFUSED unless what the user or the editor named -- a
+'' workspace folder, an open document, a setting, the environment -- is on that same share: a
+'' project kept on a server works, a project that only names one does not reach it. The rule is
+'' tiko-lang's (src/source/manager.tiko, NetworkShare; tkEdit's tkc/netpath). Any thread.
+
+'' "//host/share/" in lower case for a Windows path another machine serves (either slash, and
+'' the \\?\UNC\ form); "//" for any other name that is no path of a local drive (a device); ""
+'' for an ordinary path. The rule itself, on any system.
+declare function NetworkShareByWindows( byref path_ as string ) as string
+
+'' path_ is one the user or the editor named: its share may be read from now on.
+declare sub TrustPath( byref path_ as string )
+
+'' Must this path be left alone? Always false where the system is not Windows.
+declare function RefusesPath( byref path_ as string ) as boolean
+
+'' fs.IsFile and fs.IsDir for a path a project had a say in: false for a refused one, unasked.
+declare function PathIsFile( byref path_ as string ) as boolean
+declare function PathIsDir( byref path_ as string ) as boolean
+
 '' Reads a file as BYTES. Deliberately not ReadAllText: the analyser works in
 '' UTF-8 byte offsets, and a decode-and-re-encode round trip would move them.
-'' False for a file over `maxBytes`: a source is capped at 4 MB, a #cinclude binding is not
+'' False for a refused path (above), and for a file over `maxBytes`: a source is capped at 4 MB, a #cinclude binding is not
 '' a source (windows.h's is larger), so cincludes.ti reads with its own cap.
 declare function ReadSourceFile( byref path_ as string, byref outText as string, _
                                  byval maxBytes as longint = WS_MAX_FILE_BYTES ) as boolean

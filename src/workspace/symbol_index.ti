@@ -190,6 +190,11 @@ type SymbolIndex
         '' True when the file has a `#cinclude` edge.
         declare function HasCIncludes( byval fileIndex as long ) as boolean
 
+        '' True when a directive of the file names a path on another machine that must be left
+        '' alone (workspace.ti, RefusesPath) -- or one of a file it includes, once the graph is
+        '' resolved. The compiler, asked about the file, would open it.
+        declare function NamesNetworkPath( byval fileIndex as long ) as boolean
+
         declare sub Remove( byref uri as string )
 
         '' -- the include graph ------------------------------------------------

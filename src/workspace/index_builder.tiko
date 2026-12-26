@@ -87,10 +87,6 @@ end sub
 private sub IndexBuildWorker( byval param as any ptr )
     dim as double started = timer( )
 
-    '' What the configured compiler says (metadata.ti) is asked for FIRST: the scan's
-    '' import resolution reads it. Nothing happens when no compiler is configured.
-    LoadMetadata( g_idxRoots )
-
     dim as SymbolIndex ptr idx = new SymbolIndex
     idx->SetSearchPaths( g_idxSearch )
 
@@ -130,6 +126,16 @@ private sub IndexBuildWorker( byval param as any ptr )
         LogInfo( g_idxSummary )
         exit sub
     end if
+
+    '' What the configured compiler says (metadata.ti) is asked for BEFORE the graph below: its
+    '' import resolution reads it. And after the files are read: the compiler is not run on a
+    '' project a file of which names a path on another machine. Nothing happens when no compiler
+    '' is configured.
+    dim naming as PathArray
+    for f as long = 0 to idx->FileCount( ) - 1
+        if( idx->NamesNetworkPath( f ) ) then naming.Push( idx->FilePath( f ) )
+    next
+    LoadMetadata( g_idxRoots, @naming )
 
     '' The include graph is pointed at real files once, here, rather than as
     '' each file is read: an include can name a file that has not been scanned

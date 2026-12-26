@@ -39,7 +39,11 @@ declare function CompilerPath( ) as string
 '' everything known with what it says. Blocks for as long as the compiler takes
 '' (at most 30 seconds per manifest): call it from the index worker, never from
 '' the message loop. A no-op when no compiler is configured.
-declare sub LoadMetadata( byref roots as PathArray )
+''
+'' NOT RUN for a manifest whose project names a path on another machine (ManifestNamesNetwork,
+'' or a file of `naming` below it): the compiler opens what a project names, and looking at one
+'' must not. Its imports are then resolved without the compiler.
+declare sub LoadMetadata( byref roots as PathArray, byval naming as PathArray ptr = 0 )
 
 '' Takes one `tiko metadata` answer for the manifest in `manifestDir` (native,
 '' absolute), ADDING it to what is known. Relative paths in it are read against

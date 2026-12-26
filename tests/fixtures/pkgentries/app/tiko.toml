@@ -1,0 +1,9 @@
+[package]
+name = "app"
+version = "0.1.0"
+
+[dependencies]
+csv = "pkg+acme/csv@1.2"
+zip = "pkg+acme/zip@1.2"
+ini = "pkg+acme/ini@1.2"
+gone = "pkg+acme/gone@1.2"

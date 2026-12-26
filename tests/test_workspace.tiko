@@ -1558,4 +1558,153 @@ scope
     setenviron g_storeEnv
 end scope
 
+'' THE STORE ENTRY OF AN INDEX PACKAGE (tiko-lang pkgstore.tiko, IndexEntryDir). <version> is the
+'' entry of whichever lock came first; a lock that names other files has <version>_<hash>.
+'' tests/fixtures/pkgentries/store holds, at 1.2.0: for csv another tree, for zip the lock's
+'' tree with another native, for ini just what the lock says, for gone another tree and no
+'' second entry. The hashes in the names are sha256sum's, not this code's.
+TestGroup( "a store entry of its own (<version>_<hash>)" )
+scope
+    dim as string fx = g_Root & NativePath( "\tests\fixtures\pkgentries" )
+    g_storeEnv = "TIKO_PKGSTORE=" & fx & NativePath( "\store" )
+    setenviron g_storeEnv
+    ClearMetadata( )
+    dim as string mainFile = fx & NativePath( "\app\main.tiko" )
+    dim as SymbolIndex idx
+    idx.IndexPath( mainFile )
+    idx.ResolveIncludes( )
+    dim as string names(3) = { "csv", "zip", "ini", "gone" }
+    dim as string wants(3) = { "RightRow", "RightRow", "RightRow", "" }
+    dim as string whys(3) = { "another tree at <version>: the entry with the hash", _
+                              "another native at <version>: the entry with the hash", _
+                              "<version> holds what the lock names: that one", _
+                              "the lock's files are not fetched: nothing, and not the other tree" }
+    for k as long = 0 to 3
+        dim files_ as containers.Array( of long )
+        dim as string got = ""
+        if( idx.ModuleFilesOf( 0, names(k) & "row", files_ ) ) then
+            if( files_.Count( ) > 0 ) then got = idx.SymbolAt( files_[0], 0 ).Name_
+        end if
+        AssertEqStr( got, wants(k), names(k) & ": " & whys(k) )
+    next
+    g_storeEnv = "TIKO_PKGSTORE="
+    setenviron g_storeEnv
+end scope
+
+'' ANOTHER MACHINE'S FILES. A path a project's files name is not opened on a share the user opened
+'' nothing from. This machine's own administrative share stands in for the other machine: the
+'' files are there to be found, so not finding them is the rule at work. Where the share
+'' cannot be reached, these are left out, and the group says so.
+TestGroup( "paths on another machine" )
+#ifdef __FB_WIN32__
+scope
+    dim as string share = "\\localhost\" & left( g_Root, 1 ) & "$" & mid( g_Root, 3 )
+    dim as string there = share & "\tests\fixtures"
+    if( fs.IsDir( there ) = false ) then
+        print "  (left out: " & there & " cannot be reached)"
+    else
+        '' -- named by a directive, or by a manifest's dependency ---------------------
+        dim as string ws = g_Root & "\tests\fixtures\workspace"
+        dim as SymbolIndex idx
+        dim as string src = "#include """ & there & "\toolinc\windows.bi""" & LF & _
+                            "#import """ & there & "\pkg\demo""" & LF
+        idx.IndexText( PathToUri( ws & "\net.tiko" ), ws & "\net.tiko", src, true )
+        idx.ResolveIncludes( true )
+        AssertEqInt( idx.FileCount( ), 1, "an #include or #import of one reads nothing" )
+
+        '' -- in the compiler's answer about a project -----------------------------------
+        dim as string esc_ = ""
+        for i as long = 0 to len(there) - 1
+            esc_ &= iif( there[i] = 92, "/", chr( there[i] ) )
+        next
+        dim as string q = chr(34)
+        dim as string js = "{""format"":1,""modules"":[{""chain"":""demo"",""dir"":""" & esc_ & "/pkg/demo""}]," & _
+                           """searchPaths"":{""roots"":[""" & esc_ & "/pkg""],""pkg"":""" & esc_ & "/pkg""}," & _
+                           """units"":[{""includes"":[""" & esc_ & "/toolinc""]}]}"
+        ClearMetadata( )
+        AssertTrue( AcceptMetadata( ws, js ), "an answer that names one is still an answer" )
+        AssertEqStr( MetadataModuleDir( ws & "\main.tiko", "demo" ), "", "its module directory there is dropped" )
+        AssertEqInt( MetadataIncludeDirs( ).Count( ), 0, "its include directory there is dropped" )
+        AssertEqStr( MetadataPkgDir( ), "", "its package directory there is dropped" )
+        dim ir as PathArray
+        MetadataSearchRoots( ws & "\main.tiko", ir )
+        AssertEqInt( ir.Count( ), 0, "its search root there is dropped" )
+        ClearMetadata( )
+
+        '' -- read by any other way ---------------------------------------------------
+        dim as string body
+        AssertFalse( ReadSourceFile( there & "\pkg\demo\demo.bas", body ), "a file there is not read" )
+        AssertFalse( ReadSourceFile( "\\?\UNC" & mid( there, 2 ) & "\pkg\demo\demo.bas", body ), "nor by its long form" )
+        AssertEqStr( ManifestDirAbove( there & "\pkglock\app" ), "", "nor is a manifest looked for there" )
+    end if
+end scope
+
+'' The rule itself, on names that are never opened.
+scope
+    AssertEqStr( NetworkShareByWindows( "\\Host\Share\a\b.bi" ), "//host/share/", "a share" )
+    AssertEqStr( NetworkShareByWindows( "/\host/share" ), "//host/share/", "either slash" )
+    AssertEqStr( NetworkShareByWindows( "\\?\UNC\host\share\a" ), "//host/share/", "the long form" )
+    AssertEqStr( NetworkShareByWindows( "\??\UNC\host\share\a" ), "//host/share/", "NT's form" )
+    AssertEqStr( NetworkShareByWindows( "\\.\UNC\host\share\a" ), "//", "a device" )
+    AssertEqStr( NetworkShareByWindows( "\\?\C:\..\x" ), "//", "a long form with a '..'" )
+    AssertEqStr( NetworkShareByWindows( "\\?\C:\a\b.bi" ), "", "a long local path" )
+    AssertEqStr( NetworkShareByWindows( "C:\a\b.bi" ), "", "a local path" )
+    AssertEqStr( NetworkShareByWindows( "/srv/a.bi" ), "", "one slash" )
+    AssertTrue ( RefusesPath( "\\one\proj\a.bi" ), "a share nothing was opened from is refused" )
+    TrustPath( "\\One\Proj\p\main.tiko" )
+    AssertFalse( RefusesPath( "\\one\proj\inc\a.bi" ), "a project's own share is not" )
+    AssertTrue ( RefusesPath( "\\one\other\a.bi" ), "another share of that host is" )
+    AssertFalse( RefusesPath( g_Root ), "a local path is not" )
+end scope
+
+'' THE COMPILER IS NOT RUN on a project that names one: it would open it. fake_tiko answers for
+'' any project, so an answer is the sign that it ran. The names are of no machine (RFC 2606).
+private sub WriteText_( byref path_ as string, byref text_ as string )
+    dim as long f = freefile( )
+    open path_ for output as #f
+    print #f, text_
+    close #f
+end sub
+
+private function MetadataAsked_( byref ws as string, byref manifest as string, byref source as string ) as boolean
+    WriteText_( ws & "\tiko.toml", manifest )
+    WriteText_( ws & "\main.tiko", source )
+    ClearMetadata( )
+    dim roots as PathArray
+    roots.Push( ws )
+    StartIndexBuild( roots )
+    dim as string summary
+    dim as SymbolIndex ptr fresh = TakeIndexBuild( summary )
+    if( fresh <> 0 ) then delete fresh
+    return MetadataManifestCount( ) > 0
+end function
+
+scope
+    dim as string ws = g_Root & "\bin\netws"
+    dim as string pkg = "[package]" & LF & "name = ""p""" & LF & "[dependencies]" & LF
+    mkdir ws
+    WriteText_( ws & "\tiko-metadata.json", "{""format"":1}" )
+    SetCompilerPath( g_Root & "\bin\fake_tiko.exe" )
+    AssertTrue ( MetadataAsked_( ws, pkg & "a = { path = ""C:\\none"" } # \\h\s", "print 1" ), "a project that names none is asked about" )
+    AssertTrue ( MetadataAsked_( ws, pkg & "a = ""url+https://example.invalid/a.tar.gz""", "print 1" ), "a URL is not a path" )
+    AssertFalse( MetadataAsked_( ws, pkg & "a = { path = ""\\\\example.invalid\\s\\a"" }", "print 1" ), "a manifest that names one" )
+    AssertFalse( MetadataAsked_( ws, pkg & "a = { path = '\\example.invalid\s\a' }", "print 1" ), "... in a literal string" )
+    AssertFalse( MetadataAsked_( ws, pkg & "a = ""url+file:////example.invalid/s/a.tar.gz""", "print 1" ), "... in a file URL" )
+    AssertFalse( MetadataAsked_( ws, pkg & "[target.x]" & LF & "flags = [""-i//example.invalid/s""]", "print 1" ), "... in an option" )
+    AssertFalse( MetadataAsked_( ws, pkg, "#include ""\\example.invalid\s\a.bi""" ), "a source that names one" )
+    SetCompilerPath( "" )
+    ClearMetadata( )
+
+    '' ...and the same for a #cinclude's.
+    dim as SymbolIndex idx
+    idx.IndexText( PathToUri( ws & "\a.tiko" ), ws & "\a.tiko", "#include ""b.bi""" & LF & "#cinclude ""x.h""", true )
+    idx.IndexText( PathToUri( ws & "\b.bi" ), ws & "\b.bi", "#cinclude ""//example.invalid/s/y.h""", true )
+    idx.IndexText( PathToUri( ws & "\c.tiko" ), ws & "\c.tiko", "#cinclude ""x.h""", true )
+    idx.ResolveIncludes( )
+    AssertTrue ( idx.NamesNetworkPath( 1 ), "a #cinclude of one is seen" )
+    AssertTrue ( idx.NamesNetworkPath( 0 ), "from the file that includes that one, too" )
+    AssertFalse( idx.NamesNetworkPath( 2 ), "a file that names none is not held back" )
+end scope
+#endif
+
 end TestSummary( "workspace" )

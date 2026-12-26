@@ -66,6 +66,11 @@ declare function ManifestDirAbove( byref dir_ as string ) as string
 '' The manifest in `dir_`, full: project.toml, else tiko.toml, else "".
 declare function ManifestFileIn( byref dir_ as string ) as string
 
+'' DOES THIS PROJECT NAME ANOTHER MACHINE'S FILES (workspace.ti, RefusesPath)? Any string of
+'' the manifest in `dir_`, of its tiko.lock, or of the manifests of the packages it depends on.
+'' The compiler opens what a manifest names, so it is not run on such a project.
+declare function ManifestNamesNetwork( byref dir_ as string ) as boolean
+
 '' Does the path name a manifest: its last component project.toml or tiko.toml, any case?
 declare function IsManifestPath( byref path_ as string ) as boolean
 

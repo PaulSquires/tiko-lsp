@@ -12,6 +12,12 @@
 
 const METADATA_TIMEOUT_MS = 30000
 
+#ifdef __FB_WIN32__
+const NATIVE_SEP = "\"
+#else
+const NATIVE_SEP = "/"
+#endif
+
 '' THE STORE: flat arrays, joined by manifest index. Written by AcceptMetadata,
 '' LoadMetadata and ClearMetadata, all under g_metaMutex.
 dim shared as any ptr   g_metaMutex
@@ -35,6 +41,7 @@ private sub InitMetadataMutex constructor
 end sub
 
 sub SetCompilerPath( byref path_ as string )
+    TrustPath( path_ )
     g_compiler = path_
 end sub
 
@@ -52,7 +59,8 @@ private function IsAbsolute( byref p as string ) as boolean
 end function
 
 '' A path from the compiler's answer: '/' or '\' as it came, relative to the
-'' manifest's directory or absolute. Native and absolute here.
+'' manifest's directory or absolute. Native and absolute here, and "" for one on a machine the
+'' user opened nothing from: the answer repeats what the project's manifest says.
 private function Resolve( byref manifestDir as string, byref p as string ) as string
     if( len(p) = 0 ) then return ""
     dim as string t = p
@@ -64,7 +72,8 @@ private function Resolve( byref manifestDir as string, byref p as string ) as st
 #else
     if( IsAbsolute( t ) = false ) then t = manifestDir & "/" & t
 #endif
-    return NormalizePath( t )
+    t = NormalizePath( t )
+    return iif( RefusesPath( t ), "", t )
 end function
 
 '' The index of the manifest `path_` lies under -- the longest directory that is a
@@ -153,7 +162,7 @@ private function FirstLine( byref s as string ) as string
     return trim( left( s, e - 1 ), any chr(13) & " " )
 end function
 
-sub LoadMetadata( byref roots as PathArray )
+sub LoadMetadata( byref roots as PathArray, byval naming as PathArray ptr = 0 )
     if( len(g_compiler) = 0 ) then exit sub
     ClearMetadata( )
 
@@ -167,6 +176,22 @@ sub LoadMetadata( byref roots as PathArray )
         next
         if( again ) then continue for
         seen.Push( md )
+
+        dim as string culprit = ""
+        if( ManifestNamesNetwork( md ) ) then culprit = md
+        if( naming <> 0 ) then
+            dim as string below = lcase( md )
+            if( right( below, 1 ) <> NATIVE_SEP ) then below &= NATIVE_SEP
+            for k as long = 0 to naming->Count( ) - 1
+                dim as string nf = NormalizePath( (*naming)[k] )
+                if( left( lcase( nf ), len(below) ) = below ) then culprit = nf
+            next
+        end if
+        if( len(culprit) > 0 ) then
+            LogWarn( "tiko metadata: not run for " & md & " -- " & culprit & _
+                     " names a path on another machine; resolving without the compiler" )
+            continue for
+        end if
 
         '' Run IN the manifest's directory, naming it as '.': a target's `-i` options are
         '' read against the current directory, and every path that comes back is then

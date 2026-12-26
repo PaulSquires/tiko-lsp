@@ -1,0 +1,64 @@
+# Written by tiko.
+version = 1
+
+[[root]]
+from = "app"
+name = "csv"
+spec = "pkg+acme/csv@1.2"
+id = "acme/csv"
+
+[[root]]
+from = "app"
+name = "zip"
+spec = "pkg+acme/zip@1.2"
+id = "acme/zip"
+
+[[root]]
+from = "app"
+name = "ini"
+spec = "pkg+acme/ini@1.2"
+id = "acme/ini"
+
+[[root]]
+from = "app"
+name = "gone"
+spec = "pkg+acme/gone@1.2"
+id = "acme/gone"
+
+[[package]]
+id = "acme/csv"
+kind = "index"
+index = "https://index.example.com/"
+version = "1.2.0"
+source = "archives/csv.tar.gz"
+tree = "sha256-tree1:3fd30542fe3f61b14bd4a4b2dc0b6fb30fa6f63ebce52dd1778aaa8c4dc02cff"
+deps = []
+
+[[package]]
+id = "acme/zip"
+kind = "index"
+index = "https://index.example.com/"
+version = "1.2.0"
+source = "archives/zip.tar.gz"
+tree = "sha256-tree1:3fd30542fe3f61b14bd4a4b2dc0b6fb30fa6f63ebce52dd1778aaa8c4dc02cff"
+deps = []
+natives = ["linux-x86_64=https://example.com/l.tar.gz#sha256-tree1:216ea394e2cc2cbfe818027dc2b0b38373ed7d8566f774bee3a80ff182aac8ab", "windows-x86_64=https://example.com/w.tar.gz#sha256-tree1:216ea394e2cc2cbfe818027dc2b0b38373ed7d8566f774bee3a80ff182aac8ab"]
+
+[[package]]
+id = "acme/ini"
+kind = "index"
+index = "https://index.example.com/"
+version = "1.2.0"
+source = "archives/ini.tar.gz"
+tree = "sha256-tree1:3fd30542fe3f61b14bd4a4b2dc0b6fb30fa6f63ebce52dd1778aaa8c4dc02cff"
+deps = []
+natives = ["linux-x86_64=https://example.com/l.tar.gz#sha256-tree1:216ea394e2cc2cbfe818027dc2b0b38373ed7d8566f774bee3a80ff182aac8ab", "windows-x86_64=https://example.com/w.tar.gz#sha256-tree1:216ea394e2cc2cbfe818027dc2b0b38373ed7d8566f774bee3a80ff182aac8ab"]
+
+[[package]]
+id = "acme/gone"
+kind = "index"
+index = "https://index.example.com/"
+version = "1.2.0"
+source = "archives/gone.tar.gz"
+tree = "sha256-tree1:3fd30542fe3f61b14bd4a4b2dc0b6fb30fa6f63ebce52dd1778aaa8c4dc02cff"
+deps = []

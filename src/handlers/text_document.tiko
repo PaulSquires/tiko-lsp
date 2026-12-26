@@ -57,6 +57,8 @@ private function OnDidOpen( byref srv as Server, _
              srv.Documents.Count( ) & " open" )
     srv.SendTrace( "didOpen " & UriFileName( uriText ), DescribeDoc( doc ) )
 
+    TrustPath( doc->FilePath( ) )
+
     '' The index switches to the BUFFER for this file. From here until didClose
     '' the editor's copy is what the workspace knows, so a symbol typed but not
     '' saved is still found from another file.

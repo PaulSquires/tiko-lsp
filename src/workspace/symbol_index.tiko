@@ -266,6 +266,31 @@ function SymbolIndex.HasCIncludes( byval fileIndex as long ) as boolean
     return false
 end function
 
+function SymbolIndex.NamesNetworkPath( byval fileIndex as long ) as boolean
+    if( fileIndex < 0 orelse fileIndex >= this.m_files.Count( ) ) then return false
+    dim work as containers.Array( of long )
+    dim seen as containers.Map( of long, boolean )
+    work.Push( fileIndex )
+    seen.Put( fileIndex, true )
+    dim as long w = 0
+    while( w < work.Count( ) )
+        dim as long f = work[w]
+        w += 1
+        for i as long = 0 to this.m_files[f].Imports.Count( ) - 1
+            if( RefusesPath( this.m_files[f].Imports[i].Target ) ) then return true
+        next
+        for i as long = 0 to this.m_files[f].Includes.Count( ) - 1
+            if( RefusesPath( this.m_files[f].Includes[i].Target ) ) then return true
+            dim as long dest = this.m_files[f].Includes[i].ToFile
+            if( dest < 0 orelse dest >= this.m_files.Count( ) ) then continue for
+            if( seen.Contains( dest ) ) then continue for
+            seen.Put( dest, true )
+            work.Push( dest )
+        next
+    wend
+    return false
+end function
+
 sub SymbolIndex.Absorb( byref other as SymbolIndex )
     for i as long = 0 to other.m_files.Count( ) - 1
         dim as long existing = -1
@@ -404,7 +429,7 @@ private sub ResolveImports_( byref files_ as IndexedFileArray, byref roots as Pa
                 dim as boolean candIsDir = false
                 if( found.Count( ) = 0 ) then
                     if( isDirSeen.TryGet( want, candIsDir ) = false ) then
-                        candIsDir = fs.IsDir( cands[c] )
+                        candIsDir = PathIsDir( cands[c] )
                         isDirSeen.Put( want, candIsDir )
                     end if
                 end if
@@ -516,11 +541,11 @@ private sub IndexHeaders_( byref files_ as IndexedFileArray, byref idx as Symbol
             if( known ) then continue for
 
             dim as string cand = CandidatePath_( here, tgt )
-            if( fs.IsFile( cand ) = false ) then
+            if( PathIsFile( cand ) = false ) then
                 cand = ""
                 for d as long = 0 to incDirs.Count( ) - 1
                     dim as string c2 = CandidatePath_( incDirs[d], tgt )
-                    if( fs.IsFile( c2 ) ) then
+                    if( PathIsFile( c2 ) ) then
                         cand = c2
                         exit for
                     end if

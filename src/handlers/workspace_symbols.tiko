@@ -24,6 +24,7 @@ sub StartWorkspaceIndex( byref srv as Server )
             LogWarn( "workspace folder is not a file: " & srv.WorkspaceFolders[i].Uri )
             continue for
         end if
+        TrustPath( root )
         roots.Push( root )
     next
 
