@@ -200,6 +200,13 @@ function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, 
         dim byref as RrSite_ st = sites[i]
         dim as string u
         dim as string t = TextOf_( srv, st.Path, u )
+        '' A use in a file that cannot be read is a use LOST, and a rename without it
+        '' breaks the code: no answer is better than a short one.
+        if len( t ) = 0 then
+            why = "cannot read " & st.Path
+            occ.Clear( )
+            return false
+        end if
         dim as int32 at = FeOffsetOf( t, st.Line, st.Col )
         if (at < 0) orelse (lcase( mid( t, at + 1, st.Length ) ) <> lowerName) then continue for
         dim as ResolvedOcc o

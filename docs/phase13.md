@@ -44,7 +44,11 @@ that identity is a match, so `a.Count` and `b.Count` are different symbols. Othe
 mention the name (up to 24) are scanned as well. A site is kept only if the text at that position
 really is the name.
 
-Rename refuses only when a use falls outside the workspace. When the cursor is on a name the
+The library reports resolved, upper-cased paths on every OS. `FrontEndScan` puts them back to
+their real case off Windows, and `FePathKey` collapses `.` and `..`, so a document is recognised
+however its URI is spelled. A use in a file that cannot be read falls back to the name match.
+
+Rename refuses only when a use falls outside the workspace or in a toolchain header. When the cursor is on a name the
 compiler did not resolve, such as one inside a macro body, both features fall back to the name
 match and log it.
 

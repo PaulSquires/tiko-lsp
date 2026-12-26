@@ -6,3 +6,7 @@ function MakeWidget( byref label_ as string ) as Widget
     w.Label_ = label_
     return w
 end function
+
+#if 0
+    w.Label_ = ""
+#endif

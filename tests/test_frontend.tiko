@@ -67,6 +67,21 @@ scope
     AssertEqStr( got, "9:3->2w 10:3->5w 11:9->2 11:19->5 ", "each use binds its own type's field" )
 end scope
 
+TestGroup( "the scan's paths are the caller's" )
+scope
+    '' The library upper-cases every name it reports, and resolves it. A document must
+    '' still be found by its own path, on an OS where case matters too.
+    dim as FeScanResult res
+    dim as string at = curdir( ) & "/sub/../MixedCase.tiko"
+    AssertTrue( Scan_( at, "dim x as long = " & chr( 34 ) & "no" & chr( 34 ) & LF, false, res ), "the scan runs" )
+    AssertEqInt( res.Diags.Count( ), 1, "one diagnostic" )
+    if res.Diags.Count( ) = 1 then
+        AssertEqStr( FePathKey( res.Diags[0].Path ), FePathKey( at ), "in the file that was scanned" )
+    end if
+    AssertEqStr( FePathKey( "/a/b/../c/./d.tiko" ), "/a/c/d.tiko", "`.` and `..` collapse" )
+    AssertEqStr( FePathKey( "/a/.git/d.tiko" ), "/a/.git/d.tiko", "a dotted folder stays" )
+end scope
+
 TestGroup( "a sum type (contract v7)" )
 scope
     '' The sum is kind 14, each variant 15 at its own line, a variant's payload fields its
