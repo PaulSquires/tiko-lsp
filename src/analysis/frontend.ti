@@ -78,7 +78,7 @@ type FeScanResult
     Diags        as containers.Array( of FeDiag )
     Symbols      as containers.Array( of FeSymbol )
     Refs         as containers.Array( of FeRef )
-    Files        as FeStrArray    '' every file the scan read
+    Files        as FeStrArray    '' every file the scan read, in its real case off Windows
     Millis       as int32
 end type
 
@@ -95,8 +95,8 @@ declare function FrontEndFormat( byref text_ as string, byval indent as int32, b
                                  byval keywordCase as int32, byref outp as string, _
                                  byref why as string, byref whyLine as int32 ) as int32
 
-'' A path as a key two spellings of one file agree on: separators unified and, on
-'' Windows, case folded.
+'' A path as a key two spellings of one file agree on: separators unified, `.` and `..`
+'' collapsed and, on Windows, case folded.
 declare function FePathKey( byref path_ as string ) as string
 
 '' A 1-based byte column on 1-based line `lineNo` of `text_` as a 0-based UTF-16

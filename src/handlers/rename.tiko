@@ -250,9 +250,14 @@ private function ResolvedRename_( byref srv as Server, byval doc as TextDocument
         if( srv.Documents.Find( occ[i].Uri ) <> 0 ) then continue for
         dim as long f = srv.Index->IndexOfUri( occ[i].Uri )
         if( f >= 0 andalso srv.Index->IsExternal( f ) = false ) then continue for
-        refusal = "'" & symName & "' is " & iif( occ[i].IsDecl, "declared", "used" ) & " in " & _
-                  UriFileName( occ[i].Uri ) & ", outside the workspace -- renaming it would " & _
-                  "mean editing that file"
+        dim as string verb = iif( occ[i].IsDecl, "declared", "used" )
+        if( f >= 0 ) then
+            refusal = "'" & symName & "' is " & verb & " in a toolchain header (" & _
+                      UriFileName( occ[i].Uri ) & ") -- renaming it would mean editing the toolchain"
+        else
+            refusal = "'" & symName & "' is " & verb & " in " & UriFileName( occ[i].Uri ) & _
+                      ", outside the workspace -- renaming it would mean editing that file"
+        end if
         exit for
     next
     return true

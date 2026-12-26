@@ -300,14 +300,15 @@ private function SessionBytes( byref workspaceRoot as string ) as string
                 Q & "position" & Q & ":{" & Q & "line" & Q & ":4," & Q & "character" & Q & ":18}," & _
                 Q & "newName" & Q & ":" & Q & "widget_" & Q & "}}" )
 
-    '' 21. the refusal that matters: `Label_` on line 5 is a FIELD, but
-    ''     `label_` is also the parameter of this very function. A name-based
-    ''     rename would rewrite both.
+    '' 21. the rename only the compiler can do: `Label_` on line 5 is a FIELD,
+    ''     declared in shared.bi, and `label_` is also the parameter of this very
+    ''     function. A name-based rename would rewrite both.
     s &= Frame( "{" & Q & "jsonrpc" & Q & ":" & Q & "2.0" & Q & "," & Q & "id" & Q & ":19," & _
-                Q & "method" & Q & ":" & Q & "textDocument/prepareRename" & Q & "," & _
+                Q & "method" & Q & ":" & Q & "textDocument/rename" & Q & "," & _
                 Q & "params" & Q & ":{" & Q & "textDocument" & Q & ":{" & _
                 Q & "uri" & Q & ":" & Q & PathToUri( widgetsPath ) & Q & "}," & _
-                Q & "position" & Q & ":{" & Q & "line" & Q & ":5," & Q & "character" & Q & ":7}}}" )
+                Q & "position" & Q & ":{" & Q & "line" & Q & ":5," & Q & "character" & Q & ":7}," & _
+                Q & "newName" & Q & ":" & Q & "Caption_" & Q & "}}" )
 
     '' 22. a rename to a reserved word -> InvalidParams.
     s &= Frame( "{" & Q & "jsonrpc" & Q & ":" & Q & "2.0" & Q & "," & Q & "id" & Q & ":20," & _
@@ -423,6 +424,15 @@ private function SessionBytes( byref workspaceRoot as string ) as string
                 Q & "params" & Q & ":{" & Q & "textDocument" & Q & ":{" & _
                 Q & "uri" & Q & ":" & Q & "file:///c%3A/dev/x.bas" & Q & "}}}" )
 
+    '' 31. the refusal that matters: the same field in a branch the compiler skips
+    ''     (line 10, under `#if 0`), so only the NAME is left to go by, and the
+    ''     parameter shares it.
+    s &= Frame( "{" & Q & "jsonrpc" & Q & ":" & Q & "2.0" & Q & "," & Q & "id" & Q & ":28," & _
+                Q & "method" & Q & ":" & Q & "textDocument/prepareRename" & Q & "," & _
+                Q & "params" & Q & ":{" & Q & "textDocument" & Q & ":{" & _
+                Q & "uri" & Q & ":" & Q & PathToUri( widgetsPath ) & Q & "}," & _
+                Q & "position" & Q & ":{" & Q & "line" & Q & ":10," & Q & "character" & Q & ":7}}}" )
+
     '' 15. broken JSON -> ParseError against a null id, and the session must
     ''     CONTINUE afterwards.
     s &= Frame( "{ this is not json" )
@@ -485,14 +495,14 @@ private function CheckSession( byref path as string ) as long
         messages.Push( payload )
     loop
 
-    '' Forty-two, and exactly forty-two:
+    '' Forty-nine, and exactly forty-nine:
     ''    1 request FROM the server -- client/registerCapability, asking the
     ''      client to watch the workspace for source files
-    ''   28 answers to requests -- initialize, typeDefinition, second
+    ''   29 answers to requests -- initialize, typeDefinition, second
     ''      initialize, documentSymbol, hover, definition, completion,
     ''      cross-file definition, references, workspace/symbol, two signature
     ''      helps, inlay hints, semantic tokens, code actions, prepareRename,
-    ''      rename, a refused prepareRename, a refused rename, formatting,
+    ''      two renames, a refused rename, formatting, a refused prepareRename,
     ''      three more workspace/symbol queries around watched-file changes,
     ''      a jump along an #include and two completions that read through one,
     ''      shutdown, post-shutdown
@@ -511,8 +521,8 @@ private function CheckSession( byref path as string ) as long
     '' the didChange against a document that was never opened, or for the
     '' client's answer to the registration request.
     AssertEqInt( f.Pending( ), 0, "the server's output ends on a message boundary" )
-    AssertEqInt( messages.Count( ), 48, "the session produced exactly forty-eight messages" )
-    if( messages.Count( ) <> 48 ) then
+    AssertEqInt( messages.Count( ), 49, "the session produced exactly forty-nine messages" )
+    if( messages.Count( ) <> 49 ) then
         for i as long = 0 to messages.Count( ) - 1
             print "      [" & i & "] " & left( messages[i], 150 )
         next
@@ -903,12 +913,13 @@ private function CheckSession( byref path as string ) as long
 
     TestGroup( "rename" )
     scope
-        dim as JsonDoc prep_, ren_, refused_, badName_, fmt_
+        dim as JsonDoc prep_, ren_, field_, refused_, badName_, fmt_
         AssertTrue( prep_.Parse   ( ordered[25] ), "message 25 is JSON" )
         AssertTrue( ren_.Parse    ( ordered[26] ), "message 26 is JSON" )
-        AssertTrue( refused_.Parse( ordered[27] ), "message 27 is JSON" )
+        AssertTrue( field_.Parse  ( ordered[27] ), "message 27 is JSON" )
         AssertTrue( badName_.Parse( ordered[28] ), "message 28 is JSON" )
         AssertTrue( fmt_.Parse    ( ordered[29] ), "message 29 is JSON" )
+        AssertTrue( refused_.Parse( ordered[43] ), "message 43 is JSON" )
 
         '' -- prepareRename ------------------------------------------------------
         dim as JsonValue prep = prep_.Root( ).Member( "result" )
@@ -933,6 +944,26 @@ private function CheckSession( byref path as string ) as long
                      "and rewrites its three occurrences" )
         AssertEqStr( changes.Item( 0 ).Member( "edits" ).Item( 0 ).Member( "newText" ).AsString( ), _
                      "widget_", "with the new name" )
+
+        '' -- a field, by symbol ---------------------------------------------------
+        ''
+        '' Two edits and no third: its declaration in shared.bi, which no editor has
+        '' open, and its one use. The parameter `label_` on line 3, and its use at the
+        '' end of line 5, are another symbol.
+        changes = field_.Root( ).Member( "result" ).Member( "documentChanges" )
+        AssertEqInt( changes.Count( ), 2, "a field's rename reaches the file that declares it" )
+        dim as boolean sawDecl = false, sawUse = false
+        for i as long = 0 to changes.Count( ) - 1
+            dim as string where_ = lcase( changes.Item( i ).Member( "textDocument" ).Member( "uri" ).AsString( ) )
+            dim as JsonValue edits_ = changes.Item( i ).Member( "edits" )
+            dim as JsonValue at_ = edits_.Item( 0 ).Member( "range" ).Member( "start" )
+            dim as string spot = edits_.Count( ) & "@" & at_.Member( "line" ).AsLongInt( ) & ":" & _
+                                 at_.Member( "character" ).AsLongInt( )
+            if( instr( where_, "shared.bi"   ) > 0 ) then sawDecl = (spot = "1@2:4")
+            if( instr( where_, "widgets.bas" ) > 0 ) then sawUse  = (spot = "1@5:6")
+        next
+        AssertTrue( sawDecl, "one edit there, on the field" )
+        AssertTrue( sawUse,  "and one here, leaving the parameter of the same name alone" )
 
         '' -- the refusal ---------------------------------------------------------
         AssertTrue( refused_.Root( ).Has( "error" ), "renaming a name a local shares is REFUSED" )
@@ -1129,7 +1160,7 @@ private function CheckSession( byref path as string ) as long
     TestGroup( "malformed message" )
     scope
         dim as JsonDoc doc
-        AssertTrue( doc.Parse( ordered[43] ), "message 43 is JSON" )
+        AssertTrue( doc.Parse( ordered[44] ), "message 44 is JSON" )
         AssertTrue( doc.Root( ).Member( "id" ).IsNull( ), "an unparseable request is answered with a null id" )
         AssertEqInt( doc.Root( ).Member( "error" ).Member( "code" ).AsLongInt( ), RPC_PARSE_ERROR, _
                      "broken JSON is a ParseError" )
@@ -1139,8 +1170,8 @@ private function CheckSession( byref path as string ) as long
     TestGroup( "shutdown" )
     scope
         dim as JsonDoc doc, after_
-        AssertTrue( doc.Parse   ( ordered[44] ), "message 44 is JSON" )
-        AssertTrue( after_.Parse( ordered[45] ), "message 45 is JSON" )
+        AssertTrue( doc.Parse   ( ordered[45] ), "message 45 is JSON" )
+        AssertTrue( after_.Parse( ordered[46] ), "message 46 is JSON" )
 
         AssertEqInt( doc.Root( ).Member( "id" ).AsLongInt( ), 3, "answers id 3" )
         AssertTrue ( doc.Root( ).Member( "result" ).IsNull( ), "the shutdown result is null" )

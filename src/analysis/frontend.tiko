@@ -9,6 +9,7 @@
 '' ############################################################################
 
 #import "std/containers"
+#import "std/fs"
 #include once "frontend.ti"
 
 '' The archive's own system dependencies: the compiler's package fetcher (std/net)
@@ -200,10 +201,62 @@ private function Pool_( byval r as TKP_RESULT_ ptr, byval off as long ) as strin
     return FromU16_( @r->stringPool[off] )
 end function
 
-private function FileName_( byval r as TKP_RESULT_ ptr, byval fi as long ) as string
-    if (fi < 0) orelse (fi >= r->fileCount) then return ""
-    return Pool_( r, r->fileOffsets[fi] )
+private function FileName_( byref files as FeStrArray, byval fi as long ) as string
+    if (fi < 0) orelse (fi >= files.Count( )) then return ""
+    return files[fi]
 end function
+
+#ifndef TIKO_OS_WINDOWS
+'' THE LIBRARY UPPER-CASES EVERY FILE NAME IT REPORTS, on every OS. On Windows that is
+'' another spelling of the same file; elsewhere it names no file at all, so each name is
+'' put back to its real case here and nothing past FrontEndScan sees the library's.
+type FeRealCase_
+    Known as containers.Map( of string, string )    '' lower-cased path -> real path, "" = two of them
+    declare sub Seed( byref path_ as string )
+    declare function Of_( byref path_ as string ) as string
+end type
+
+'' A path the server passed in, and every folder above it: right without a look at the disk.
+sub FeRealCase_.Seed( byref path_ as string )
+    dim as fs.FsResultUStr full = fs.AbsolutePath( path_ )
+    if full.IsOk( ) = false then exit sub
+    dim as string p = full.Value( )
+    while len( p ) > 1
+        dim as string k = lcase( p )
+        if this.Known.Contains( k ) then exit while
+        this.Known.Put( k, p )
+        p = left( p, instrrev( p, "/" ) - 1 )
+    wend
+end sub
+
+'' The real path of path_, "" when the disk has none or more than one.
+function FeRealCase_.Of_( byref path_ as string ) as string
+    dim as string k = lcase( path_ ), real_
+    if this.Known.TryGet( k, real_ ) then return real_
+    dim as int32 sl = instrrev( path_, "/" )
+    if sl = 0 then return ""
+    dim as string dir_ = ""
+    if sl > 1 then
+        dir_ = this.Of_( left( path_, sl - 1 ) )
+        if len( dir_ ) = 0 then return ""
+    end if
+    dim as containers.Set( of string ) listed
+    for each r in fs.ReadDir( iif( len( dir_ ) > 0, dir_, "/" ) )
+        if r.IsOk( ) = false then continue for
+        dim as string one_ = dir_ & "/" & r.Value( ).Name( )
+        dim as string ok_ = lcase( one_ )
+        if listed.Contains( ok_ ) then
+            this.Known.Put( ok_, "" )
+        elseif this.Known.Contains( ok_ ) = false then
+            this.Known.Put( ok_, one_ )
+            listed.Add( ok_ )
+        end if
+    next
+    if this.Known.TryGet( k, real_ ) then return real_
+    this.Known.Put( k, "" )
+    return ""
+end function
+#endif
 
 '' The library's severity (1 note, 2 warning, 3 error) as LSP's.
 private function LspSeverity_( byval s as long ) as int32
@@ -275,28 +328,44 @@ function FrontEndScan( byref rq as FeScanRequest, byref res as FeScanResult ) as
         return false
     end if
 
+#ifndef TIKO_OS_WINDOWS
+    dim as FeRealCase_ rc_
+    rc_.Seed( rq.Path )
+    for i as int32 = 0 to rq.OverlayPaths.Count( ) - 1
+        rc_.Seed( rq.OverlayPaths[i] )
+    next
+    for i as int32 = 0 to rq.IncludeDirs.Count( ) - 1
+        rc_.Seed( rq.IncludeDirs[i] )
+    next
+    if len( rq.PkgDir ) > 0 then rc_.Seed( rq.PkgDir )
+#endif
     for i as int32 = 0 to r->fileCount - 1
-        res.Files.Push( FileName_( r, i ) )
+        dim as string fn = Pool_( r, r->fileOffsets[i] )
+#ifndef TIKO_OS_WINDOWS
+        dim as string real_ = rc_.Of_( fn )
+        if len( real_ ) > 0 then fn = real_
+#endif
+        res.Files.Push( fn )
     next
     for i as int32 = 0 to r->symbolCount - 1
         dim as TKP_SYMBOL_ ptr s = @r->symbols[i]
-        dim as FeSymbol fs
-        fs.Name = Pool_( r, s->nameOffset )
-        fs.Kind = s->kind
-        fs.Path = FileName_( r, s->fileIndex )
-        fs.Line = s->lineNum
-        fs.Col = s->colNum
-        fs.Parent = s->parentIndex
+        dim as FeSymbol sy
+        sy.Name = Pool_( r, s->nameOffset )
+        sy.Kind = s->kind
+        sy.Path = FileName_( res.Files, s->fileIndex )
+        sy.Line = s->lineNum
+        sy.Col = s->colNum
+        sy.Parent = s->parentIndex
         if r->symValues <> 0 then
-            if r->symValues[i] >= 0 then fs.Value = Pool_( r, r->symValues[i] )
+            if r->symValues[i] >= 0 then sy.Value = Pool_( r, r->symValues[i] )
         end if
-        res.Symbols.Push( fs )
+        res.Symbols.Push( sy )
     next
     for i as int32 = 0 to r->diagCount - 1
         dim as TKP_DIAG_ ptr d = @r->diags[i]
         dim as FeDiag fd
         fd.Code_ = "TKO" & right( "0000" & d->errNum, 4 )
-        fd.Path = FileName_( r, d->fileIndex )
+        fd.Path = FileName_( res.Files, d->fileIndex )
         fd.Line = d->lineNum
         fd.Message = Pool_( r, d->textOffset )
         fd.Severity = 1
@@ -308,7 +377,7 @@ function FrontEndScan( byref rq as FeScanRequest, byref res as FeScanResult ) as
             fd.EndLine = x->endLine
             fd.EndCol = x->endCol
             if x->noteFileIndex >= 0 then
-                fd.NotePath = FileName_( r, x->noteFileIndex )
+                fd.NotePath = FileName_( res.Files, x->noteFileIndex )
                 fd.NoteLine = x->noteLine
                 fd.NoteCol = x->noteCol
                 fd.NoteText = Pool_( r, x->noteTextOffset )
@@ -321,7 +390,7 @@ function FrontEndScan( byref rq as FeScanRequest, byref res as FeScanResult ) as
             dim as TKP_REF_ ptr x = @r->refs[i]
             dim as FeRef fr
             fr.Sym = x->symbolIndex
-            fr.Path = FileName_( r, x->fileIndex )
+            fr.Path = FileName_( res.Files, x->fileIndex )
             fr.Line = x->lineNum
             fr.Col = x->colNum
             fr.Length = x->length
@@ -376,6 +445,27 @@ function FePathKey( byref path_ as string ) as string
 #ifdef TIKO_OS_WINDOWS
     k = lcase( k )
 #endif
+    '' The library reports resolved paths, a client's URI need not be one: `build/../src`.
+    if instr( k, "/." ) = 0 then return k
+    dim as containers.Array( of string ) parts
+    dim as int32 st = 1
+    do
+        dim as int32 sl = instr( st, k, "/" )
+        dim as string one_ = iif( sl > 0, mid( k, st, sl - st ), mid( k, st ) )
+        dim as int32 n = parts.Count( )
+        if one_ = ".." andalso n > 1 andalso parts[n - 1] <> ".." then
+            parts.Remove( n - 1 )
+        elseif one_ <> "." then
+            parts.Push( one_ )
+        end if
+        if sl = 0 then exit do
+        st = sl + 1
+    loop
+    k = ""
+    for i as int32 = 0 to parts.Count( ) - 1
+        if i > 0 then k &= "/"
+        k &= parts[i]
+    next
     return k
 end function
 
