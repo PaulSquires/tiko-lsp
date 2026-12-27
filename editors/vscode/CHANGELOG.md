@@ -2,6 +2,19 @@
 
 The extension's version is the version of the tiko-lsp server it includes.
 
+## 0.2.4
+
+- Built with tiko 0.2.4, released in step with it.
+- **Rename, find-references and compiler diagnostics work however a path is spelled.** On Linux and
+  macOS the compiler's diagnostics were not shown, and rename and references matched the name only;
+  on Windows the same happened to a project opened through a path with `..` in it.
+- **Opening a project only looks at it.** With `initializationOptions.compilerPath` set, the compiler
+  is run with `--look-only`: it opens no path on another machine, fetches no package and does not
+  write `tiko.lock`. A compiler older than 0.2.4 does not have the option and is left out; the
+  server then resolves imports by itself, and its log says so.
+- **Packages** are read from the files `tiko.lock` names, also when the store holds another copy of
+  the same version.
+
 ## 0.2.3
 
 - Built with tiko 0.2.3, released in step with it. The server has no changes since 0.2.2.
