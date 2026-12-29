@@ -1,0 +1,8 @@
+' An import that isn't there costs the other nothing, and a branch left out is not forgotten.
+#import "app/nothere"
+#import "app/leaf"
+dim as leaf.Widget w
+w.Rends( 1 )
+#ifdef NEVER_DEFINED
+w.Rends( 2 )
+#endif

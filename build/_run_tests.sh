@@ -149,6 +149,12 @@ fi
 
 "$ROOT/bin/session_tool" --check "$ROOT/bin/captured.bin" || FAILED=1
 
+# Rename and references across modules, from the declaration: tests/fixtures/rename.
+"$ROOT/bin/session_tool" --write-ren "$ROOT/bin/session-ren.bin" "$ROOT/tests/fixtures/rename"
+"$ROOT/bin/tiko-lsp" --log-level debug \
+    < "$ROOT/bin/session-ren.bin" > "$ROOT/bin/captured-ren.bin" 2> "$ROOT/bin/server-ren.log" || FAILED=1
+"$ROOT/bin/session_tool" --check-ren "$ROOT/bin/captured-ren.bin" "$ROOT/tests/fixtures/rename" || FAILED=1
+
 echo
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL SUITES PASSED"

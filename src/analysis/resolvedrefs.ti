@@ -32,7 +32,9 @@ end type
 type ResolvedOccs as containers.Array( of ResolvedOcc )
 
 '' Every occurrence of the symbol at byte `offset` of `doc`. `name_` is its name as
-'' declared. False, with `why`, when the compiler cannot say.
+'' declared. False, with `why`, when the compiler cannot say. `capped`: more than `maxRoots`
+'' files besides this one mention the name, and the rest were matched by name alone.
 declare function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, _
                                      byval offset as long, byref name_ as string, _
-                                     byref occ as ResolvedOccs, byref why as string ) as boolean
+                                     byref occ as ResolvedOccs, byref why as string, _
+                                     byval maxRoots as int32, byref capped as boolean ) as boolean

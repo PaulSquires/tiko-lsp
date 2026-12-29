@@ -356,6 +356,8 @@ function FrontEndScan( byref rq as FeScanRequest, byref res as FeScanResult ) as
         sy.Line = s->lineNum
         sy.Col = s->colNum
         sy.Parent = s->parentIndex
+        sy.BodyLine = s->bodyLine
+        sy.BodyEnd = s->bodyEndLine
         if r->symValues <> 0 then
             if r->symValues[i] >= 0 then sy.Value = Pool_( r, r->symValues[i] )
         end if
@@ -395,6 +397,7 @@ function FrontEndScan( byref rq as FeScanRequest, byref res as FeScanResult ) as
             fr.Col = x->colNum
             fr.Length = x->length
             fr.IsWrite = (x->flags and 1) <> 0
+            fr.IsDecl = (x->flags and 2) <> 0
             res.Refs.Push( fr )
         next
     end if

@@ -1,0 +1,7 @@
+' It can't see leaf: its Rends and Send are its own.
+sub Rends( byval n as long )
+end sub
+sub Send( )
+end sub
+Rends( 1 )
+Send( )

@@ -1,0 +1,7 @@
+#module "middle"
+#import "app/leaf" as lf
+public function Make( ) as lf.Widget
+    dim as lf.Widget w
+    w.Rends( lf.Red )
+    return w
+end function

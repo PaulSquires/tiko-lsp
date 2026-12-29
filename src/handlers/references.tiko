@@ -115,7 +115,8 @@ private function OnReferences( byref srv as Server, _
         dim as ResolvedOccs occ
         dim as string symName, why
         dim as double t0 = timer( )
-        if( ResolveOccurrences( srv, doc, offset, symName, occ, why ) ) then
+        dim as boolean capped
+        if( ResolveOccurrences( srv, doc, offset, symName, occ, why, 24, capped ) ) then
             dim as JsonNode list_ = rb.NewArray( )
             dim as long total = 0
             for i as long = 0 to occ.Count( ) - 1

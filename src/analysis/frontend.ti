@@ -50,6 +50,8 @@ type FeSymbol
     Line       as int32
     Col        as int32
     Parent     as int32      '' index into Symbols, or -1
+    BodyLine   as int32      '' a procedure with a body: its header's line...
+    BodyEnd    as int32      '' ...and its END's; 0 without a body
     Value      as string     '' contract v8: a constant's or enum member's value as source
                              '' text -- '16', '"ABC"' -- computed while compiling too; "" unknown
 end type
@@ -61,6 +63,7 @@ type FeRef
     Col        as int32
     Length     as int32      '' bytes
     IsWrite    as boolean
+    IsDecl     as boolean    '' the name in a DECLARE, or in a definition beside it: not a use
 end type
 
 type FeScanRequest

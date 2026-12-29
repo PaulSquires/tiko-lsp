@@ -230,6 +230,9 @@ function RenameRefusal( byref srv as Server, byval doc as TextDocumentPtr, _
     return ""
 end function
 
+'' Files the compiler is asked about, besides the open one, before a rename is refused.
+const MAX_RENAME_ROOTS = 100
+
 '' The compiler's edit set. False when it cannot answer (fall back); true with
 '' `refusal` set when it can, and a use is not the workspace's to edit.
 private function ResolvedRename_( byref srv as Server, byval doc as TextDocumentPtr, _
@@ -240,9 +243,16 @@ private function ResolvedRename_( byref srv as Server, byval doc as TextDocument
     if( tokIdx < 0 ) then return false
     if( doc->Tokens( )[tokIdx].Kind <> TK_IDENT ) then return false
     dim as string symName, why
-    if( ResolveOccurrences( srv, doc, offset, symName, occ, why ) = false ) then
+    dim as boolean capped
+    if( ResolveOccurrences( srv, doc, offset, symName, occ, why, MAX_RENAME_ROOTS, capped ) = false ) then
         LogDebug( "rename by name: " & why )
         return false
+    end if
+    '' By name alone, another symbol of this name would be renamed with it.
+    if( capped ) then
+        refusal = "'" & symName & "' is mentioned in more than " & MAX_RENAME_ROOTS & _
+                  " files -- too many to check that each use is this one"
+        return true
     end if
     if( occ.Count( ) = 0 ) then return false
     EnsureWorkspaceIndex( srv )

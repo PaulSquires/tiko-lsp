@@ -947,9 +947,9 @@ private function CheckSession( byref path as string ) as long
 
         '' -- a field, by symbol ---------------------------------------------------
         ''
-        '' Two edits and no third: its declaration in shared.bi, which no editor has
-        '' open, and its one use. The parameter `label_` on line 3, and its use at the
-        '' end of line 5, are another symbol.
+        '' Its declaration in shared.bi, which no editor has open, its use, and the one under
+        '' '#if 0', which no compiler resolves. The parameter `label_` on line 3, its use at
+        '' the end of line 5, and the DECLARE's `label_` in shared.bi are another symbol.
         changes = field_.Root( ).Member( "result" ).Member( "documentChanges" )
         AssertEqInt( changes.Count( ), 2, "a field's rename reaches the file that declares it" )
         dim as boolean sawDecl = false, sawUse = false
@@ -960,7 +960,7 @@ private function CheckSession( byref path as string ) as long
             dim as string spot = edits_.Count( ) & "@" & at_.Member( "line" ).AsLongInt( ) & ":" & _
                                  at_.Member( "character" ).AsLongInt( )
             if( instr( where_, "shared.bi"   ) > 0 ) then sawDecl = (spot = "1@2:4")
-            if( instr( where_, "widgets.bas" ) > 0 ) then sawUse  = (spot = "1@5:6")
+            if( instr( where_, "widgets.bas" ) > 0 ) then sawUse  = (spot = "2@5:6")
         next
         AssertTrue( sawDecl, "one edit there, on the field" )
         AssertTrue( sawUse,  "and one here, leaving the parameter of the same name alone" )
@@ -2127,6 +2127,132 @@ private function CheckCincSession( byref path as string, byval withCompiler as b
     return TestSummary( "#cinclude session" )
 end function
 
+'' ############################################################################
+''  Rename and references across modules -- --write-ren / --check-ren
+''
+''  tests/fixtures/rename: leaf declares, main and middle import it, broken does under
+''  an import that is not there, and other has the same names and cannot see leaf. Asked
+''  from the DECLARATION, in leaf: that used to find leaf's own uses and no others.
+'' ############################################################################
+
+'' The test script's root goes through 'build\..'; the index has the path without it, and so does this.
+private function PlainRoot_( byref p as string ) as string
+    dim as long at = instr( p, "\build\..\" )
+    if( at = 0 ) then return p
+    return left( p, at ) & mid( p, at + 10 )
+end function
+
+private function RenSessionBytes( byref rootArg as string ) as string
+    dim as string wsRoot = PlainRoot_( rootArg )
+    dim as string s
+    dim as string wsUri = PathToUri( wsRoot )
+    dim as string leafPath = wsRoot & "/leaf/leaf.tiko"
+    dim as string leafUri = PathToUri( leafPath )
+    dim as string leafText
+    if( ReadWholeFile( leafPath, leafText ) = false ) then
+        print "session_tool: cannot read " & leafPath
+        end 1
+    end if
+    s &= Req_( 1, "initialize", "{" & Q & "processId" & Q & ":4242," & _
+               Q & "rootUri" & Q & ":" & Q & wsUri & Q & "," & Q & "capabilities" & Q & ":{}," & _
+               Q & "initializationOptions" & Q & ":{" & Q & "compilerPath" & Q & ":" & Q & Q & "}," & _
+               Q & "workspaceFolders" & Q & ":[{" & Q & "uri" & Q & ":" & Q & wsUri & Q & "," & _
+               Q & "name" & Q & ":" & Q & "ren" & Q & "}]}" )
+    s &= Note_( "initialized", "{}" )
+    s &= Note_( "textDocument/didOpen", "{" & Q & "textDocument" & Q & ":{" & _
+                Q & "uri" & Q & ":" & Q & leafUri & Q & "," & _
+                Q & "languageId" & Q & ":" & Q & "tiko" & Q & "," & Q & "version" & Q & ":1," & _
+                Q & "text" & Q & ":" & JsonQuote( leafText ) & "}}" )
+    '' No request that waits for the workspace scan first: a rename asked early waits itself.
+    dim as string nn = "," & Q & "newName" & Q & ":" & Q & "Zed" & Q & "}"
+    dim as long at( 0 to 5, 0 to 1 ) = { { 7, 17 }, { 5, 14 }, { 2, 5 }, { 15, 12 }, { 9, 25 }, { 12, 13 } }
+    for i as long = 0 to 5
+        dim as string p = At_( leafUri, at( i, 0 ), at( i, 1 ) )
+        s &= Req_( 2 + i, "textDocument/rename", left( p, len( p ) - 1 ) & nn )
+    next
+    s &= Req_( 8, "textDocument/references", At_( leafUri, 7, 17 ) )
+    s &= Req_( 9, "shutdown", "null" )
+    s &= Note_( "exit", "null" )
+    return s
+end function
+
+private function WriteRenSession( byref path as string, byref wsRoot as string ) as long
+    dim as long f = freefile( )
+    if( open( path for binary access write as #f ) <> 0 ) then
+        print "session_tool: cannot write " & path
+        return 1
+    end if
+    dim as string bytes_ = RenSessionBytes( wsRoot )
+    put #f, , bytes_
+    close #f
+    print "wrote " & len(bytes_) & " bytes to " & path
+    return 0
+end function
+
+'' The places of an array of edits or locations, 1-based lines, in order: "3:5 7:9 ".
+private function Places_( byref list_ as JsonValue ) as string
+    dim as containers.Array( of long ) keys
+    for each it in ArrayOf( list_ )
+        dim as JsonValue a = it.Member( "range" ).Member( "start" )
+        keys.Push( clng( a.Member( "line" ).AsLongInt( 0 ) + 1 ) * 1000 + clng( a.Member( "character" ).AsLongInt( 0 ) ) )
+    next
+    for i as long = 1 to keys.Count( ) - 1
+        for j as long = i to 1 step -1
+            if( keys[j] < keys[j - 1] ) then swap keys[j], keys[j - 1]
+        next
+    next
+    dim as string o
+    for each k as long in keys
+        o &= (k \ 1000) & ":" & (k mod 1000) & " "
+    next
+    return o
+end function
+
+private function CheckRenSession( byref path as string, byref rootArg as string ) as long
+    dim as string wsRoot = PlainRoot_( rootArg )
+    dim as string captured
+    if( ReadWholeFile( path, captured ) = false ) then
+        print "session_tool: cannot read " & path
+        return 1
+    end if
+    TestGroup( "rename and references from a module's declaration" )
+    dim as MessageFramer f
+    dim messages as containers.Array( of string )
+    f.Feed( captured )
+    do
+        dim as string payload
+        if( f.NextMessage( payload ) <> FRAME_OK ) then exit do
+        messages.Push( payload )
+    loop
+
+    dim as string files_( 0 to 4 ) = { "leaf/leaf.tiko", "middle/middle.tiko", "main.tiko", "broken.tiko", "other.tiko" }
+    dim as string what( 0 to 5 ) = { "a method", "a type", "an enum's member", "an overload set", "a parameter", "a generic" }
+    '' By file, as in files_: the DECLARE and the definition, each use, and nothing of other's.
+    dim as string want( 0 to 5 ) = { _
+        "[8:16 10:11 ][5:6 ][12:2 ][5:2 7:2 ][]", _
+        "[6:12 10:4 ][3:30 4:14 ][8:12 ][4:12 ][]", _
+        "[3:4 ][5:16 ][11:17 12:14 ][][]", _
+        "[16:11 18:11 ][][14:5 15:5 ][][]", _
+        "[10:24 11:4 ][][][][]", _
+        "[13:12 ][][10:12 ][][]" }
+    for i as long = 0 to 5
+        dim as JsonDoc d
+        d.Parse( ResponseFor_( messages, 2 + i ) )
+        dim as JsonValue ch = d.Root( ).Member( "result" ).Member( "changes" )
+        dim as string got
+        for k as long = 0 to 4
+            got &= "[" & Places_( ch.Member( PathToUri( wsRoot & "/" & files_( k ) ) ) ) & "]"
+        next
+        AssertEqStr( got, want( i ), "rename of " & what( i ) )
+    next
+    scope
+        dim as JsonDoc d
+        d.Parse( ResponseFor_( messages, 8 ) )
+        AssertEqInt( d.Root( ).Member( "result" ).Count( ), 6, "references: the same places as the method's rename" )
+    end scope
+    return TestSummary( "rename session" )
+end function
+
 '' ----------------------------------------------------------------------------
 ''  Entry point
 '' ----------------------------------------------------------------------------
@@ -2205,6 +2331,12 @@ select case lcase( mode_ )
 
     case "--check-cinc-off"
         end CheckCincSession( path_, false )
+
+    case "--write-ren"
+        end WriteRenSession( path_, root_ )
+
+    case "--check-ren"
+        end CheckRenSession( path_, root_ )
 
     case else
         print "usage: session_tool --write <file> <workspace-root> | --check <file>"

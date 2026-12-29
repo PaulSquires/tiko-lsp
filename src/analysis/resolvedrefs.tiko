@@ -7,12 +7,11 @@
 #include once "frontend.ti"
 #include once "compilerdiag.ti"
 #include once "../workspace/workspace.ti"
+#include once "../workspace/symbol_index.ti"
+#include once "../handlers/completion.ti"
+#include once "../handlers/workspace_symbols.ti"
 #include once "../utils/logging.ti"
 #include once "../utils/uri.ti"
-
-'' At most this many further files are scanned for uses outside the first one's
-'' unit: each is a whole front-end run.
-const RR_MAX_EXTRA_ROOTS = 24
 
 private function IsRoot_( byref path_ as string ) as boolean
     dim as string e = lcase( right( path_, 5 ) )
@@ -25,6 +24,28 @@ private function IdentOf_( byref res as FeScanResult, byval s as int32 ) as stri
     dim byref as FeSymbol y = res.Symbols[s]
     if (y.Line <= 0) orelse (len( y.Path ) = 0) then return ""
     return FePathKey( y.Path ) & "|" & y.Line & "|" & y.Col & "|" & lcase( y.Name )
+end function
+
+private function IsProc_( byref y as FeSymbol ) as boolean
+    return (y.Kind = 1) orelse (y.Kind = 2)
+end function
+
+'' ...and an overload's is its set's, the first of them: a call is recorded under that one,
+'' whichever it chooses, so the set is renamed together or not at all.
+private function SetIdentOf_( byref res as FeScanResult, byval s as int32 ) as string
+    if (s < 0) orelse (s >= res.Symbols.Count( )) then return ""
+    dim byref as FeSymbol y = res.Symbols[s]
+    if IsProc_( y ) then
+        dim as string want = lcase( y.Name )
+        for t as int32 = 0 to s - 1
+            dim byref as FeSymbol o = res.Symbols[t]
+            if (o.Parent <> y.Parent) orelse (IsProc_( o ) = false) then continue for
+            if lcase( o.Name ) <> want then continue for
+            if (y.Parent < 0) andalso (FePathKey( o.Path ) <> FePathKey( y.Path )) then continue for
+            return IdentOf_( res, t )
+        next
+    end if
+    return IdentOf_( res, s )
 end function
 
 '' The text of a file: its open buffer, else the disk. "" when neither.
@@ -56,16 +77,27 @@ type RrSite_
     IsWrite as boolean
 end type
 
-'' Every site of `ident` in one scan, appended to sites unless already there.
-private sub Collect_( byref res as FeScanResult, byref ident as string, _
-                      byref sites as containers.Array( of RrSite_ ), byref seen as containers.Set( of string ) )
-    dim as containers.Array( of boolean ) match_
+private function Place_( byref path_ as string, byval line_ as int32, byval col as int32 ) as string
+    return FePathKey( path_ ) & "|" & line_ & "|" & col
+end function
+
+'' Every site of `ident` in one scan, appended to sites unless already there. `known`: every
+'' place the scan ties that NAME to a declaration, this one's or another's. `shared_`: the
+'' files where it is another's somewhere.
+private sub Collect_( byref res as FeScanResult, byref ident as string, byref lowerName as string, _
+                      byref sites as containers.Array( of RrSite_ ), byref seen as containers.Set( of string ), _
+                      byref known as containers.Set( of string ), byref shared_ as containers.Set( of string ) )
+    dim as containers.Array( of boolean ) match_, named
     for s as int32 = 0 to res.Symbols.Count( ) - 1
-        dim as boolean m = (IdentOf_( res, s ) = ident)
+        dim as boolean same = (lcase( res.Symbols[s].Name ) = lowerName)
+        dim as boolean m = same andalso (SetIdentOf_( res, s ) = ident)
+        named.Push( same )
         match_.Push( m )
+        if same then known.Add( Place_( res.Symbols[s].Path, res.Symbols[s].Line, res.Symbols[s].Col ) )
+        if same andalso (m = false) then shared_.Add( FePathKey( res.Symbols[s].Path ) )
         if m then
             dim byref as FeSymbol y = res.Symbols[s]
-            dim as string k = FePathKey( y.Path ) & "|" & y.Line & "|" & y.Col
+            dim as string k = Place_( y.Path, y.Line, y.Col )
             if seen.Contains( k ) then continue for
             seen.Add( k )
             dim as RrSite_ st
@@ -77,22 +109,101 @@ private sub Collect_( byref res as FeScanResult, byref ident as string, _
     for i as int32 = 0 to res.Refs.Count( ) - 1
         dim byref as FeRef r = res.Refs[i]
         if (r.Sym < 0) orelse (r.Sym >= match_.Count( )) then continue for
+        dim as string k = Place_( r.Path, r.Line, r.Col )
+        if named[r.Sym] then known.Add( k )
+        if named[r.Sym] andalso (match_[r.Sym] = false) then shared_.Add( FePathKey( r.Path ) )
         if match_[r.Sym] = false then continue for
-        dim as string k = FePathKey( r.Path ) & "|" & r.Line & "|" & r.Col
         if seen.Contains( k ) then continue for
         seen.Add( k )
         dim as RrSite_ st
         st.Path = r.Path : st.Line = r.Line : st.Col = r.Col
-        st.Length = r.Length : st.IsWrite = r.IsWrite
+        st.Length = r.Length : st.IsWrite = r.IsWrite : st.IsDecl = r.IsDecl
         sites.Push( st )
     next
 end sub
 
+'' Is the name at `at` a parameter being declared -- 'byval n', or '( n as' and ', n( ) as'?
+'' A DECLARE's are not in the scan, and are nobody's use.
+private function IsParamName_( byref t as string, byval at as int32, byval n as int32 ) as boolean
+    dim as int32 i = at - 1, j = at + n
+    while (i >= 0) andalso ((t[i] = 32) orelse (t[i] = 9)) : i -= 1 : wend
+    if i >= 5 then
+        dim as string w = lcase( mid( t, i - 4, 6 ) )
+        if (right( w, 5 ) = "byval") orelse (right( w, 5 ) = "byref") then return true
+    end if
+    if (i < 0) orelse ((t[i] <> asc( "(" )) andalso (t[i] <> asc( "," ))) then return false
+    while (j < len( t )) andalso (instr( !" \t()", chr( t[j] ) ) > 0) : j += 1 : wend
+    return lcase( mid( t, j + 1, 3 ) ) = "as "
+end function
+
+private function AfterDot_( byref t as string, byval at as int32 ) as boolean
+    if at < 1 then return false
+    if t[at - 1] = asc( "." ) then return true
+    return (at > 1) andalso (t[at - 1] = asc( ">" )) andalso (t[at - 2] = asc( "-" ))
+end function
+
+'' WHAT THE COMPILER SAID NOTHING ABOUT: the name, as code, at a place no scan ties to any
+'' declaration -- under an error, in a branch this build leaves out, in a macro's body, in a file
+'' past the limit. Taken for a use, where the declaration can be seen from: a rename that
+'' leaves one behind breaks the code and says nothing. `first`..`last`: a local's lines.
+'' A MEMBER's bare name, in a file where something else has that name, is left to that.
+private sub Unresolved_( byref srv as Server, byref declPath as string, byref lowerName as string, _
+                         byval isLocal as boolean, byval isMember as boolean, _
+                         byval first as int32, byval last as int32, byref shared_ as containers.Set( of string ), _
+                         byref sites as containers.Array( of RrSite_ ), byref seen as containers.Set( of string ), _
+                         byref known as containers.Set( of string ) )
+    dim as string declKey = FePathKey( declPath )
+    dim as containers.Set( of string ) hasSite
+    for i as int32 = 0 to sites.Count( ) - 1
+        hasSite.Add( FePathKey( sites[i].Path ) )
+    next
+    dim as int32 added = 0
+    for f as long = 0 to srv.Index->FileCount( ) - 1
+        if srv.Index->IsExternal( f ) then continue for
+        dim as string p = srv.Index->FilePath( f )
+        dim as string key = FePathKey( p )
+        if isLocal andalso (key <> declKey) then continue for
+        dim as string u
+        dim as string t = TextOf_( srv, p, u )
+        dim as containers.Array( of long ) offs
+        FindIdentifierOffsets( t, lowerName, offs )
+        if offs.Count( ) = 0 then continue for
+        dim as boolean sees = hasSite.Contains( key )
+        if sees = false then
+            dim as containers.Array( of long ) vis
+            VisibleWithImports( srv, f, vis )
+            for each v as long in vis
+                if FePathKey( srv.Index->FilePath( v ) ) = declKey then sees = true : exit for
+            next
+        end if
+        if sees = false then continue for
+        dim as int32 line1 = 1, ls = 0, at = 0
+        for k as long = 0 to offs.Count( ) - 1
+            while at < offs[k]
+                if t[at] = 10 then line1 += 1 : ls = at + 1
+                at += 1
+            wend
+            if isLocal andalso ((line1 < first) orelse (line1 > last)) then continue for
+            dim as string pl = Place_( p, line1, offs[k] - ls + 1 )
+            if known.Contains( pl ) orelse seen.Contains( pl ) then continue for
+            if IsParamName_( t, offs[k], len( lowerName ) ) then continue for
+            if isMember andalso shared_.Contains( key ) andalso (AfterDot_( t, offs[k] ) = false) then continue for
+            seen.Add( pl )
+            dim as RrSite_ st
+            st.Path = p : st.Line = line1 : st.Col = offs[k] - ls + 1 : st.Length = len( lowerName )
+            sites.Push( st )
+            added += 1
+        next
+    next
+    if added > 0 then LogDebug( "'" & lowerName & "': " & added & " use(s) the compiler did not resolve, taken by name" )
+end sub
+
 function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, _
                              byval offset as long, byref name_ as string, _
-                             byref occ as ResolvedOccs, byref why as string ) as boolean
+                             byref occ as ResolvedOccs, byref why as string, _
+                             byval maxRoots as int32, byref capped as boolean ) as boolean
     occ.Clear( )
-    name_ = "" : why = ""
+    name_ = "" : why = "" : capped = false
     if FrontEndAvailable( ) = false then
         why = "the front end is not linked in"
         return false
@@ -141,7 +252,7 @@ function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, 
             end if
         next
     end if
-    dim as string ident = IdentOf_( res, sym )
+    dim as string ident = SetIdentOf_( res, sym )
     if len( ident ) = 0 then
         why = "the cursor is not on a name the compiler resolved"
         return false
@@ -149,21 +260,41 @@ function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, 
     name_ = res.Symbols[sym].Name
 
     dim as containers.Array( of RrSite_ ) sites
-    dim as containers.Set( of string ) seen
-    Collect_( res, ident, sites, seen )
+    dim as containers.Set( of string ) seen, known, shared_
+    dim as string lowerName = lcase( name_ )
+    Collect_( res, ident, lowerName, sites, seen, known, shared_ )
+
+    '' A local's uses are in its procedure, and no other file has any.
+    dim as string declPath = res.Symbols[sym].Path
+    dim as boolean isLocal = false, isMember = false
+    if res.Symbols[sym].Parent >= 0 then
+        select case res.Symbols[res.Symbols[sym].Parent].Kind
+        case 1, 2, 13 : isMember = false      '' a procedure's, a namespace's
+        case else : isMember = true
+        end select
+    end if
+    dim as int32 first = 0, last = 0, up = res.Symbols[sym].Parent
+    while up >= 0
+        if IsProc_( res.Symbols[up] ) then
+            isLocal = true
+            first = res.Symbols[up].BodyLine
+            last = res.Symbols[up].BodyEnd
+            exit while
+        end if
+        up = res.Symbols[up].Parent
+    wend
+
+    '' Every file has to be in the index: one not read yet would be a use left out.
+    EnsureWorkspaceIndex( srv )
 
     '' Files this unit read are done; other roots that mention the name are scanned.
     dim as containers.Set( of string ) covered
     for i as int32 = 0 to res.Files.Count( ) - 1
         covered.Add( FePathKey( res.Files[i] ) )
     next
-    dim as string lowerName = lcase( name_ )
     dim as int32 extra = 0
     for f as long = 0 to srv.Index->FileCount( ) - 1
-        if extra >= RR_MAX_EXTRA_ROOTS then
-            LogInfo( "references: stopped after " & RR_MAX_EXTRA_ROOTS & " further files" )
-            exit for
-        end if
+        if isLocal then exit for
         if srv.Index->IsExternal( f ) then continue for
         dim as string p = srv.Index->FilePath( f )
         if IsRoot_( p ) = false then continue for
@@ -173,6 +304,11 @@ function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, 
         dim as containers.Array( of long ) offs
         FindIdentifierOffsets( t, lowerName, offs )
         if offs.Count( ) = 0 then continue for
+        if extra >= maxRoots then
+            LogInfo( "'" & name_ & "': stopped after " & maxRoots & " further files" )
+            capped = true
+            exit for
+        end if
         dim as TextDocumentPtr od = srv.Documents.Find( u )
         dim as FeScanRequest rq2
         rq2.Path = p
@@ -191,8 +327,9 @@ function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, 
         for i as int32 = 0 to res2.Files.Count( ) - 1
             covered.Add( FePathKey( res2.Files[i] ) )
         next
-        Collect_( res2, ident, sites, seen )
+        Collect_( res2, ident, lowerName, sites, seen, known, shared_ )
     next
+    Unresolved_( srv, declPath, lowerName, isLocal, isMember, first, last, shared_, sites, seen, known )
 
     '' Positions, from each file's text. A site whose text is not the name (a buffer
     '' that moved on, a macro's expansion) is dropped rather than guessed at.

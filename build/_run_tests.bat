@@ -181,6 +181,11 @@ copy /y "%ROOT%\bin\tiko-lsp.exe" "%TC%\tiko-lsp.exe" >nul || exit /b 1
 "%TC%\tiko-lsp.exe" --log-level info < "%ROOT%\bin\session-self.bin" > "%ROOT%\bin\captured-self.bin" 2>"%ROOT%\bin\server-self.log"
 "%ROOT%\bin\session_tool.exe" --check-self "%ROOT%\bin\captured-self.bin" || set FAILED=1
 
+rem Rename and references across modules, from the declaration: tests\fixtures\rename.
+"%ROOT%\bin\session_tool.exe" --write-ren "%ROOT%\bin\session-ren.bin" "%ROOT%\tests\fixtures\rename" || exit /b 1
+"%ROOT%\bin\tiko-lsp.exe" --log-level debug < "%ROOT%\bin\session-ren.bin" > "%ROOT%\bin\captured-ren.bin" 2>"%ROOT%\bin\server-ren.log"
+"%ROOT%\bin\session_tool.exe" --check-ren "%ROOT%\bin\captured-ren.bin" "%ROOT%\tests\fixtures\rename" || set FAILED=1
+
 rem The compiler-metadata session: tests\fixtures\meta\ws, whose one import is found only
 rem through `tiko metadata` -- here tests\fake_tiko -- and then the same session with no
 rem compiler, which must not find it.

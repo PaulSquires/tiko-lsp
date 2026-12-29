@@ -1,0 +1,19 @@
+#module "leaf"
+public enum Color
+    Red
+    Blue
+end enum
+public type Widget
+    Caption as ustring
+    declare sub Rends( byval n as long )
+end type
+sub Widget.Rends( byval n as long )
+    n += 1
+end sub
+public type Box( of T )
+    v as T
+end type
+public sub Send overload( byval n as long )
+end sub
+public sub Send( byval s as string )
+end sub

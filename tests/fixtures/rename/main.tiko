@@ -1,0 +1,15 @@
+#import "app/leaf"
+#import "app/middle"
+type Easel
+    declare sub Rends( )
+end type
+sub Easel.Rends( )
+end sub
+dim as leaf.Widget w = middle.Make( )
+dim as Easel e
+dim as leaf.Box( of long ) b
+b.v = leaf.Color.Red
+w.Rends( leaf.Red )
+e.Rends( )
+leaf.Send( 1 )
+leaf.Send( "one" )
