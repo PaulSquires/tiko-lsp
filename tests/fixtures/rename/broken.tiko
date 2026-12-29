@@ -6,3 +6,8 @@ w.Rends( 1 )
 #ifdef NEVER_DEFINED
 w.Rends( 2 )
 #endif
+dim as leaf.Panel p
+#ifdef NEVER_DEFINED
+p.Paint( )
+paint (1, 1), 2
+#endif

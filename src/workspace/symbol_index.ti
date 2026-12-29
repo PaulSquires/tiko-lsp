@@ -317,5 +317,7 @@ end type
 '' not from a stored occurrence list. A list of every identifier in a workspace
 '' is tens of megabytes to hold and to keep current, and a "find references" is
 '' a deliberate action a user waits for, not something typed against.
+'' `keywords`: a keyword spelled so counts too -- a method may be called Paint.
 declare sub FindIdentifierOffsets( byref text_ as string, byref lowerName as string, _
-                                   byref offsets as containers.Array( of long ) )
+                                   byref offsets as containers.Array( of long ), _
+                                   byval keywords as boolean = false )

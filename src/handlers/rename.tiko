@@ -241,7 +241,9 @@ private function ResolvedRename_( byref srv as Server, byval doc as TextDocument
     refusal = ""
     dim as long tokIdx = TokenIndexAt( doc->Tokens( ), offset )
     if( tokIdx < 0 ) then return false
-    if( doc->Tokens( )[tokIdx].Kind <> TK_IDENT ) then return false
+    '' A keyword may still be a name -- a method called Paint -- when the compiler says so.
+    if( doc->Tokens( )[tokIdx].Kind <> TK_IDENT andalso _
+        doc->Tokens( )[tokIdx].Kind <> TK_KEYWORD ) then return false
     dim as string symName, why
     dim as boolean capped
     if( ResolveOccurrences( srv, doc, offset, symName, occ, why, MAX_RENAME_ROOTS, capped ) = false ) then

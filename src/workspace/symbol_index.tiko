@@ -1140,7 +1140,8 @@ function SymbolIndex.FindDefinitionFrom( byval fromFile as long, byref lowerName
 end function
 
 sub FindIdentifierOffsets( byref text_ as string, byref lowerName as string, _
-                           byref offsets as containers.Array( of long ) )
+                           byref offsets as containers.Array( of long ), _
+                           byval keywords as boolean )
     offsets.Clear( )
     if( len(lowerName) = 0 ) then exit sub
 
@@ -1161,7 +1162,7 @@ sub FindIdentifierOffsets( byref text_ as string, byref lowerName as string, _
     ExpandInterpolated( text_, tokens, xt )
 
     for i as long = 0 to xt.Count( ) - 1
-        if( xt[i].Kind <> TK_IDENT ) then continue for
+        if( xt[i].Kind <> TK_IDENT andalso (keywords = false orelse xt[i].Kind <> TK_KEYWORD) ) then continue for
         if( lcase( TokenText( text_, xt[i] ) ) <> lowerName ) then continue for
         offsets.Push( xt[i].Start_ )
     next

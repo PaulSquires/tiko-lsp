@@ -142,11 +142,25 @@ private function AfterDot_( byref t as string, byval at as int32 ) as boolean
     return (at > 1) andalso (t[at - 1] = asc( ">" )) andalso (t[at - 2] = asc( "-" ))
 end function
 
+'' Is it a procedure's name in its header -- 'sub Paint'?
+private function AfterProcWord_( byref t as string, byval at as int32 ) as boolean
+    dim as int32 i = at - 1
+    while (i >= 0) andalso ((t[i] = 32) orelse (t[i] = 9)) : i -= 1 : wend
+    if i = at - 1 then return false
+    dim as int32 e = i
+    while (i >= 0) andalso (instr( "abcdefghijklmnopqrstuvwxyz", lcase( chr( t[i] ) ) ) > 0) : i -= 1 : wend
+    select case lcase( mid( t, i + 2, e - i ) )
+    case "sub", "function", "property" : return true
+    end select
+    return false
+end function
+
 '' WHAT THE COMPILER SAID NOTHING ABOUT: the name, as code, at a place no scan ties to any
 '' declaration -- under an error, in a branch this build leaves out, in a macro's body, in a file
 '' past the limit. Taken for a use, where the declaration can be seen from: a rename that
 '' leaves one behind breaks the code and says nothing. `first`..`last`: a local's lines.
-'' A MEMBER's bare name, in a file where something else has that name, is left to that.
+'' A KEYWORD's spelling is one only after a dot or in a procedure's header: 'paint' alone is
+'' the statement. A MEMBER's bare name, in a file where something else has that name, is left to that.
 private sub Unresolved_( byref srv as Server, byref declPath as string, byref lowerName as string, _
                          byval isLocal as boolean, byval isMember as boolean, _
                          byval first as int32, byval last as int32, byref shared_ as containers.Set( of string ), _
@@ -158,6 +172,7 @@ private sub Unresolved_( byref srv as Server, byref declPath as string, byref lo
         hasSite.Add( FePathKey( sites[i].Path ) )
     next
     dim as int32 added = 0
+    dim as boolean isWord = IsKeyword( lowerName )
     for f as long = 0 to srv.Index->FileCount( ) - 1
         if srv.Index->IsExternal( f ) then continue for
         dim as string p = srv.Index->FilePath( f )
@@ -166,7 +181,7 @@ private sub Unresolved_( byref srv as Server, byref declPath as string, byref lo
         dim as string u
         dim as string t = TextOf_( srv, p, u )
         dim as containers.Array( of long ) offs
-        FindIdentifierOffsets( t, lowerName, offs )
+        FindIdentifierOffsets( t, lowerName, offs, true )
         if offs.Count( ) = 0 then continue for
         dim as boolean sees = hasSite.Contains( key )
         if sees = false then
@@ -187,6 +202,7 @@ private sub Unresolved_( byref srv as Server, byref declPath as string, byref lo
             dim as string pl = Place_( p, line1, offs[k] - ls + 1 )
             if known.Contains( pl ) orelse seen.Contains( pl ) then continue for
             if IsParamName_( t, offs[k], len( lowerName ) ) then continue for
+            if isWord andalso (AfterDot_( t, offs[k] ) = false) andalso (AfterProcWord_( t, offs[k] ) = false) then continue for
             if isMember andalso shared_.Contains( key ) andalso (AfterDot_( t, offs[k] ) = false) then continue for
             seen.Add( pl )
             dim as RrSite_ st
@@ -252,6 +268,13 @@ function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, 
             end if
         next
     end if
+    '' On a keyword, only a name spelled so: 'sub Widget.Paint' has the record of its hidden
+    '' 'this' at the word 'sub'.
+    dim as long tokIdx = TokenIndexAt( doc->Tokens( ), offset )
+    if (sym >= 0) andalso (tokIdx >= 0) then
+        dim as Token tok = doc->Tokens( )[tokIdx]
+        if (tok.Kind = TK_KEYWORD) andalso (lcase( TokenText( body, tok ) ) <> lcase( res.Symbols[sym].Name )) then sym = -1
+    end if
     dim as string ident = SetIdentOf_( res, sym )
     if len( ident ) = 0 then
         why = "the cursor is not on a name the compiler resolved"
@@ -302,7 +325,7 @@ function ResolveOccurrences( byref srv as Server, byval doc as TextDocumentPtr, 
         dim as string u
         dim as string t = TextOf_( srv, p, u )
         dim as containers.Array( of long ) offs
-        FindIdentifierOffsets( t, lowerName, offs )
+        FindIdentifierOffsets( t, lowerName, offs, true )
         if offs.Count( ) = 0 then continue for
         if extra >= maxRoots then
             LogInfo( "'" & name_ & "': stopped after " & maxRoots & " further files" )

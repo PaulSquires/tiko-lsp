@@ -13,3 +13,7 @@ w.Rends( leaf.Red )
 e.Rends( )
 leaf.Send( 1 )
 leaf.Send( "one" )
+dim as leaf.Panel p
+p.Paint( )
+p.Name = "main"
+paint (1, 1), 2

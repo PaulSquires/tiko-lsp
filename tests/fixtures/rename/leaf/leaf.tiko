@@ -17,3 +17,10 @@ public sub Send overload( byval n as long )
 end sub
 public sub Send( byval s as string )
 end sub
+public type Panel
+    Name as string
+    declare sub Paint( )
+end type
+sub Panel.Paint( )
+    Name = "p"
+end sub

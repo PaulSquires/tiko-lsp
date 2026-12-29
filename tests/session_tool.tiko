@@ -2165,13 +2165,16 @@ private function RenSessionBytes( byref rootArg as string ) as string
                 Q & "text" & Q & ":" & JsonQuote( leafText ) & "}}" )
     '' No request that waits for the workspace scan first: a rename asked early waits itself.
     dim as string nn = "," & Q & "newName" & Q & ":" & Q & "Zed" & Q & "}"
-    dim as long at( 0 to 5, 0 to 1 ) = { { 7, 17 }, { 5, 14 }, { 2, 5 }, { 15, 12 }, { 9, 25 }, { 12, 13 } }
-    for i as long = 0 to 5
+    '' 8 and 9: names the lexer calls keywords; 10: the keyword `sub`, which is refused.
+    dim as long at( 0 to 8, 0 to 1 ) = { { 7, 17 }, { 5, 14 }, { 2, 5 }, { 15, 12 }, { 9, 25 }, { 12, 13 }, _
+                                         { 21, 17 }, { 20, 5 }, { 23, 1 } }
+    for i as long = 0 to 8
         dim as string p = At_( leafUri, at( i, 0 ), at( i, 1 ) )
         s &= Req_( 2 + i, "textDocument/rename", left( p, len( p ) - 1 ) & nn )
     next
-    s &= Req_( 8, "textDocument/references", At_( leafUri, 7, 17 ) )
-    s &= Req_( 9, "shutdown", "null" )
+    s &= Req_( 11, "textDocument/references", At_( leafUri, 7, 17 ) )
+    s &= Req_( 12, "textDocument/references", At_( leafUri, 21, 17 ) )
+    s &= Req_( 13, "shutdown", "null" )
     s &= Note_( "exit", "null" )
     return s
 end function
@@ -2226,16 +2229,20 @@ private function CheckRenSession( byref path as string, byref rootArg as string 
     loop
 
     dim as string files_( 0 to 4 ) = { "leaf/leaf.tiko", "middle/middle.tiko", "main.tiko", "broken.tiko", "other.tiko" }
-    dim as string what( 0 to 5 ) = { "a method", "a type", "an enum's member", "an overload set", "a parameter", "a generic" }
+    dim as string what( 0 to 8 ) = { "a method", "a type", "an enum's member", "an overload set", "a parameter", "a generic", _
+                                   "a method called Paint", "a field called Name", "the word sub: refused" }
     '' By file, as in files_: the DECLARE and the definition, each use, and nothing of other's.
-    dim as string want( 0 to 5 ) = { _
+    dim as string want( 0 to 8 ) = { _
         "[8:16 10:11 ][5:6 ][12:2 ][5:2 7:2 ][]", _
         "[6:12 10:4 ][3:30 4:14 ][8:12 ][4:12 ][]", _
         "[3:4 ][5:16 ][11:17 12:14 ][][]", _
         "[16:11 18:11 ][][14:5 15:5 ][][]", _
         "[10:24 11:4 ][][][][]", _
-        "[13:12 ][][10:12 ][][]" }
-    for i as long = 0 to 5
+        "[13:12 ][][10:12 ][][]", _
+        "[22:16 24:10 ][][17:2 ][11:2 ][]", _
+        "[21:4 25:4 ][][18:2 ][][]", _
+        "[][][][][]" }
+    for i as long = 0 to 8
         dim as JsonDoc d
         d.Parse( ResponseFor_( messages, 2 + i ) )
         dim as JsonValue ch = d.Root( ).Member( "result" ).Member( "changes" )
@@ -2247,8 +2254,10 @@ private function CheckRenSession( byref path as string, byref rootArg as string 
     next
     scope
         dim as JsonDoc d
-        d.Parse( ResponseFor_( messages, 8 ) )
+        d.Parse( ResponseFor_( messages, 11 ) )
         AssertEqInt( d.Root( ).Member( "result" ).Count( ), 6, "references: the same places as the method's rename" )
+        d.Parse( ResponseFor_( messages, 12 ) )
+        AssertEqInt( d.Root( ).Member( "result" ).Count( ), 4, "references to a method called Paint, and not the statement" )
     end scope
     return TestSummary( "rename session" )
 end function

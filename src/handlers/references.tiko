@@ -106,7 +106,9 @@ private function OnReferences( byref srv as Server, _
     '' keyword, a number, whitespace -- has no references to find.
     dim as long tokIdx = TokenIndexAt( doc->Tokens( ), offset )
     if( tokIdx < 0 ) then return rb.NewArray( )
-    if( doc->Tokens( )[tokIdx].Kind <> TK_IDENT ) then return rb.NewArray( )
+    '' A keyword may still be a name -- a method called Paint -- when the compiler says so.
+    dim as boolean isWord = (doc->Tokens( )[tokIdx].Kind = TK_KEYWORD)
+    if( doc->Tokens( )[tokIdx].Kind <> TK_IDENT andalso isWord = false ) then return rb.NewArray( )
 
     dim as string lowerName = lcase( TokenText( doc->Text( ), doc->Tokens( )[tokIdx] ) )
 
@@ -141,6 +143,7 @@ private function OnReferences( byref srv as Server, _
                       int( (timer( ) - t0) * 1000 ) & " ms" )
             return list_
         end if
+        if( isWord ) then return rb.NewArray( )
         LogDebug( "references for '" & lowerName & "' by name: " & why )
     end scope
 
