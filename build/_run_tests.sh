@@ -149,11 +149,55 @@ fi
 
 "$ROOT/bin/session_tool" --check "$ROOT/bin/captured.bin" || FAILED=1
 
+# session NAME WRITE CHECK ARG...: one more piped session. WRITE and CHECK are session_tool's
+# options; the files are bin/session-NAME.bin, captured-NAME.bin and server-NAME.log.
+SERVER=$ROOT/bin/tiko-lsp
+session() {
+    name=$1 write=$2 check=$3; shift 3
+    "$ROOT/bin/session_tool" "$write" "$ROOT/bin/session-$name.bin" "$@"
+    "$SERVER" --log-level info \
+        < "$ROOT/bin/session-$name.bin" > "$ROOT/bin/captured-$name.bin" 2> "$ROOT/bin/server-$name.log" || FAILED=1
+    "$ROOT/bin/session_tool" "$check" "$ROOT/bin/captured-$name.bin" || FAILED=1
+}
+
+# The toolchain-header session: a second, smaller workspace whose includes
+# reach a stand-in toolchain inc through initializationOptions.includePaths.
+session inc --write-inc --check-inc "$ROOT/tests/fixtures/incws" "$ROOT/tests/fixtures/toolinc"
+
+# The same session with initializationOptions.toolchainPath alone: a stand-in toolchain
+# folder laid out as the Linux archive is -- bin/tiko (tests/fake_tiko), inc, pkg --
+# from which the server derives the include directory, the packages and the compiler.
+TC=$ROOT/bin/tc-session/tiko-lang
+rm -rf "$ROOT/bin/tc-session"
+mkdir -p "$TC/bin"
+cp -R "$ROOT/tests/fixtures/toolinc" "$TC/inc"
+cp -R "$ROOT/tests/fixtures/pkg" "$TC/pkg"
+cp "$ROOT/bin/fake_tiko" "$TC/bin/tiko"
+session tc --write-tc --check-tc "$ROOT/tests/fixtures/incws" "$TC"
+
+# And with NO option at all, run from INSIDE that toolchain -- as a tiko release ships it,
+# tiko-lang/bin/tiko-lsp beside tiko: the server takes the toolchain it is installed in.
+cp "$ROOT/bin/tiko-lsp" "$TC/bin/tiko-lsp"
+SERVER=$TC/bin/tiko-lsp
+session self --write-self --check-self "$ROOT/tests/fixtures/incws"
+SERVER=$ROOT/bin/tiko-lsp
+
 # Rename and references across modules, from the declaration: tests/fixtures/rename.
 "$ROOT/bin/session_tool" --write-ren "$ROOT/bin/session-ren.bin" "$ROOT/tests/fixtures/rename"
 "$ROOT/bin/tiko-lsp" --log-level debug \
     < "$ROOT/bin/session-ren.bin" > "$ROOT/bin/captured-ren.bin" 2> "$ROOT/bin/server-ren.log" || FAILED=1
 "$ROOT/bin/session_tool" --check-ren "$ROOT/bin/captured-ren.bin" "$ROOT/tests/fixtures/rename" || FAILED=1
+
+# The compiler-metadata session: tests/fixtures/meta/ws, whose one import is found only
+# through `tiko metadata` -- here tests/fake_tiko -- and then the same session with no
+# compiler, which must not find it.
+session meta --write-meta --check-meta "$ROOT/tests/fixtures/meta/ws" "$ROOT/bin/fake_tiko"
+session meta-off --write-meta --check-meta-off "$ROOT/tests/fixtures/meta/ws" ""
+
+# The #cinclude session: tests/fixtures/cinc/ws, whose #cinclude "fake.h" resolves only through
+# `tiko --print-cincludes` -- here tests/fake_tiko -- and the control with no compiler.
+session cinc --write-cinc --check-cinc "$ROOT/tests/fixtures/cinc/ws" "$ROOT/bin/fake_tiko"
+session cinc-off --write-cinc --check-cinc-off "$ROOT/tests/fixtures/cinc/ws" ""
 
 echo
 if [ "$FAILED" -eq 0 ]; then
