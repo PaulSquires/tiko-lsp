@@ -184,6 +184,46 @@ private function StmtStart_( byref tokens as TokenArray, byval i as long ) as lo
     return j
 end function
 
+sub UsingsAt( byref text_ as string, byref tokens as TokenArray, _
+              byref syms as SymbolTable, byval offset as long, _
+              byref out_ as containers.Array( of string ) )
+    out_.Clear( )
+    for i as long = 0 to tokens.Count( ) - 1
+        if( tokens[i].Start_ >= offset ) then exit for
+        if( tokens[i].Kind <> TK_KEYWORD ) then continue for
+        if( lcase( TokenText( text_, tokens[i] ) ) <> "using" ) then continue for
+        '' `print using "##"; n` is no import.
+        if( StmtStart_( tokens, i ) <> i ) then continue for
+
+        '' Every scope the statement is in must hold the caret as well.
+        dim as boolean inForce = true
+        dim as long s = syms.InnermostAt( tokens[i].Start_ )
+        while( s >= 0 )
+            if( offset < syms.Items[s].RangeStart orelse offset > syms.Items[s].RangeEnd ) then
+                inForce = false
+                exit while
+            end if
+            s = syms.Items[s].Parent
+        wend
+        if( inForce = false ) then continue for
+
+        dim as string name_ = ""
+        for k as long = i + 1 to tokens.Count( ) - 1
+            dim as Token t = tokens[k]
+            if( t.Kind = TK_COMMENT ) then continue for
+            dim as boolean ends = ( t.Kind = TK_EOL orelse t.Kind = TK_COLON orelse t.Kind = TK_EOF orelse t.Start_ >= offset )
+            dim as string w = iif( ends, "", lcase( TokenText( text_, t ) ) )
+            if( ends orelse w = "," ) then
+                if( len(name_) > 0 andalso instr( name_, "." ) = 0 ) then out_.Push( name_ )
+                name_ = ""
+                if( ends ) then exit for
+            else
+                name_ &= w
+            end if
+        next
+    next
+end sub
+
 '' A MATCH ARM'S PATTERN: the caret just past `case `, or on the word straight after it, and
 '' that `case` an arm of a `match` statement, not a `select case`. The subject -- a name, or
 '' a dotted chain of names -- becomes ctx's member base. Walks back a statement at a time,
