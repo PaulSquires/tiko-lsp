@@ -125,6 +125,14 @@ declare function IsDeriveWordAt( byref text_ as string, byref tokens as TokenArr
                                  byref syms as SymbolTable, byval offset as long, _
                                  byref written as string ) as boolean
 
+'' The names the `using` statements in force at `offset` give, lower-cased, in source order:
+'' `using tkHost, fs` gives tkhost and fs. In force: written before `offset`, at file level or
+'' in a procedure or namespace that holds `offset` too -- tiko's rule. A dotted `using a.b`
+'' is left out: it names no import's alias.
+declare sub UsingsAt( byref text_ as string, byref tokens as TokenArray, _
+                      byref syms as SymbolTable, byval offset as long, _
+                      byref out_ as containers.Array( of string ) )
+
 '' The candidates at `offset`. `keywords` may be false to leave the reserved
 '' words out, which is what a member context wants.
 declare sub CollectCompletions( byref text_ as string, byref tokens as TokenArray, _

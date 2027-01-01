@@ -10,3 +10,11 @@
 public function Twice( byval n as long, byval scale as long = 2 ) as long
     return n * scale
 end function
+
+public type TwiceOpts
+    scale as long
+end type
+
+function TwiceHidden( ) as long
+    return 0
+end function

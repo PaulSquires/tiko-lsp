@@ -1083,4 +1083,26 @@ scope
     AssertTrue( Has( "v" ) andalso Has( "Put" ), "and c. offers its field and member" )
 end scope
 
+'' The `using`s in force at a position (tiko-lang issue 191), joined with spaces.
+private function UsingsAfter( byref after_ as string ) as string
+    dim names as containers.Array( of string )
+    UsingsAt( g_Src, g_Tokens, g_Syms, instr( g_Src, after_ ) - 1 + len(after_), names )
+    dim as string s = ""
+    for each n as string in names
+        s &= n & " "
+    next
+    return s
+end function
+
+TestGroup( "the usings in force" )
+scope
+    Analyse( "using tkHost, FS ' both" & LF & "print using ""##""; 1" & LF & "'' using commented" & LF & _
+             "x1" & LF & "sub A( )" & LF & "    using inA" & LF & "    x2" & LF & "end sub" & LF & _
+             "sub B( )" & LF & "    x3" & LF & "end sub" & LF & "print 1 : using late.inner, late" & LF & "x4" & LF )
+    AssertEqStr( UsingsAfter( "x1" ), "tkhost fs ", "a list, lower-cased; not PRINT USING, a comment, or a later one" )
+    AssertEqStr( UsingsAfter( "x2" ), "tkhost fs ina ", "a procedure's own, inside it" )
+    AssertEqStr( UsingsAfter( "x3" ), "tkhost fs ", "and not in the next procedure" )
+    AssertEqStr( UsingsAfter( "x4" ), "tkhost fs late ", "after a colon; a dotted name is no alias" )
+end scope
+
 end TestSummary( "completion" )

@@ -167,6 +167,52 @@ private sub AddModuleMembers( byref srv as Server, byval doc as TextDocumentPtr,
     LogDebug( "completion: " & items.Count( ) & " public name(s) of module '" & alias_ & "'" )
 end sub
 
+'' `using tkTabControl` MAKES A MODULE'S PUBLIC NAMES BARE (tiko-lang ADR 0017 M6; issue
+'' PaulSquires/tiko-lang#191), so `tkTabControl_` is offered tkTabControl_GetPage. Only what the
+'' compiler accepts bare: an import with no `using` needs its alias written, and a `using`
+'' never reaches an `#export`ed macro. Returns true when the list was filtered or capped,
+'' which the client must be told (AddIncludedSymbols).
+private function AddUsedModules( byref srv as Server, byval doc as TextDocumentPtr, _
+                                 byval offset as long, byref prefix as string, _
+                                 byval typesOnly as boolean, _
+                                 byref items as CompletionItemArray ) as boolean
+    dim used as containers.Array( of string )
+    UsingsAt( doc->Text( ), doc->Tokens( ), doc->Symbols( ), offset, used )
+    if( used.Count( ) = 0 ) then return false
+    dim as long here = srv.Index->IndexOfUri( doc->Uri( ) )
+    if( here < 0 ) then return false
+
+    dim seen_ as containers.Map( of string, boolean )
+    for i as long = 0 to items.Count( ) - 1
+        seen_.Put( items[i].LowerLabel, true )
+    next
+    dim as string want = lcase( prefix )
+    dim as long added = 0
+    for each alias_ as string in used
+        dim hits as IndexHitArray
+        srv.Index->ModuleMembers( here, alias_, hits )
+        for each h as IndexHit in hits
+            dim as SymbolInfo sym = srv.Index->SymbolAt( h.FileIndex, h.SymIndex )
+            if( typesOnly andalso IsTypeSymbol( sym ) = false ) then continue for
+            if( left( sym.LowerName, len(want) ) <> want ) then continue for
+            if( seen_.Contains( sym.LowerName ) ) then continue for
+            if( added >= MAX_INCLUDED_ITEMS ) then return true
+            seen_.Put( sym.LowerName, true )
+            dim as CompletionItem it
+            it.Label      = sym.Name_
+            it.LowerLabel = sym.LowerName
+            it.Kind_      = CompletionKindOf( sym.Kind_ )
+            it.Detail_    = sym.Detail_
+            it.Doc_       = sym.Doc_
+            it.SortGroup  = CMPGROUP_INCLUDE
+            items.Push( it )
+            added += 1
+        next
+    next
+    LogDebug( "completion: " & added & " item(s) from " & used.Count( ) & " using(s)" )
+    return ( len(want) > 0 )
+end function
+
 '' What a file can see for the purpose of TYPE NAMES: its includes, transitively
 '' (VisibleFrom), and also its #imports -- each imported module's files and what
 '' THEY can see. `#import "std/logs"` then `dim as Logger lg`: Logger reaches
@@ -606,6 +652,7 @@ private function OnCompletion( byref srv as Server, _
     elseif( ( ctx.Kind_ = CMPCTX_SCOPE orelse ctx.Kind_ = CMPCTX_TYPE ) andalso indexUsable ) then
         EnsureWorkspaceIndex( srv )
         incomplete_ = AddIncludedSymbols( srv, doc, ctx.Prefix, ctx.Kind_ = CMPCTX_TYPE, items )
+        if( AddUsedModules( srv, doc, offset, ctx.Prefix, ctx.Kind_ = CMPCTX_TYPE, items ) ) then incomplete_ = true
 
     elseif( onModule ) then
         EnsureWorkspaceIndex( srv )
