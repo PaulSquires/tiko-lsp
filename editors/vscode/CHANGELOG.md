@@ -2,6 +2,18 @@
 
 The extension's version is the version of the tiko-lsp server it includes.
 
+## 0.2.5
+
+- Built with tiko 0.2.5, released in step with it.
+- **Rename and find-references reach every file that imports the name.** Asked from a declaration,
+  both found only the uses in its own file. An overloaded procedure is treated as one name. Rename
+  checks up to 100 further files and refuses when there are more; it used to stop at 24 without
+  saying so.
+- **Rename and find-references accept a name that is also a keyword**, such as a method called
+  `Paint` or a field called `Name`. A real `paint` statement is left alone.
+- **Completion offers a module's names bare after `using`**: with `using tkTabControl` in force,
+  `tkTabControl_` lists the module's public names that the compiler accepts without the prefix.
+
 ## 0.2.4
 
 - Built with tiko 0.2.4, released in step with it.
